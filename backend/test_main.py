@@ -84,6 +84,21 @@ def start_attempt(client, collection_id, minutes=0):
     return response.json()
 
 
+def set_role(email, role):
+    with main.Session(main.engine) as session:
+        user = session.scalar(main.select(main.User).where(main.User.email == email))
+        assert user is not None
+        user_id = user.id
+        row = session.get(main.UserRole, user_id)
+        if row is None:
+            row = main.UserRole(user_id=user_id, role=role)
+            session.add(row)
+        else:
+            row.role = role
+        session.commit()
+        return user_id
+
+
 def mcq(answer="B", negative_marks=0.25):
     return {
         "type": "mcq", "question": "Unit of force?", "answer": answer,
@@ -264,6 +279,84 @@ def test_existing_user_can_create_missing_profile(client_factory):
     assert response.status_code == 200, response.text
     assert response.json()["profile"]["full_name"] == "Legacy Student"
     assert client.get("/api/profile").json()["profile"]["institute"] == "Legacy Institute"
+
+
+def test_public_registration_cannot_choose_role(client_factory):
+    client = client_factory("escalation@example.com", role="super_admin")
+    assert client.get("/api/me").json()["role"] == "student"
+    assert client.get("/api/admin/overview").status_code == 403
+
+
+def test_admin_permissions_content_management_and_audit(client_factory):
+    super_client = client_factory("super@example.com")
+    admin_client = client_factory("admin@example.com")
+    student_client = client_factory("student@example.com")
+    super_id = set_role("super@example.com", "super_admin")
+    admin_id = set_role("admin@example.com", "admin")
+    student_id = set_role("student@example.com", "student")
+
+    assert super_client.get("/api/me").json()["role"] == "super_admin"
+    assert admin_client.get("/api/me").json()["role"] == "admin"
+    assert student_client.get("/api/admin/users").status_code == 403
+    assert student_client.get("/api/admin/collections").status_code == 403
+    assert admin_client.get("/api/admin/users").status_code == 200
+    assert admin_client.patch(f"/api/admin/users/{student_id}/role", json={"role": "admin"}).status_code == 403
+
+    collection_id = make_collection(student_client, "Student physics", [mcq()])
+    start_attempt(student_client, collection_id)
+    detail = admin_client.get(f"/api/admin/collections/{collection_id}")
+    assert detail.status_code == 200
+    assert detail.json()["owner_email"] == "student@example.com"
+    assert len(detail.json()["questions"]) == 1
+
+    updated = admin_client.put(f"/api/admin/collections/{collection_id}", json={
+        "schema_version": "1.0", "title": "Moderated physics",
+        "questions": [mcq(answer="B", negative_marks=0)],
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["title"] == "Moderated physics"
+    assert admin_client.get("/api/admin/attempts").json()["attempts"][0]["owner_email"] == "student@example.com"
+
+    promoted = super_client.patch(f"/api/admin/users/{student_id}/role", json={"role": "admin"})
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["role"] == "admin"
+    assert student_client.get("/api/me").json()["role"] == "admin"
+    assert student_client.get("/api/admin/overview").status_code == 200
+
+    # A role change cannot remove the final super admin.
+    assert super_client.patch(f"/api/admin/users/{super_id}/role", json={"role": "student"}).status_code == 409
+    assert super_client.patch(f"/api/admin/users/{admin_id}/role", json={"role": "owner"}).status_code == 422
+
+    assert admin_client.delete(f"/api/admin/collections/{collection_id}").status_code == 200
+    assert admin_client.get(f"/api/admin/collections/{collection_id}").status_code == 404
+    # Attempt snapshots survive collection moderation.
+    assert len(admin_client.get("/api/admin/attempts").json()["attempts"]) == 1
+
+    actions = {entry["action"] for entry in super_client.get("/api/admin/audit").json()["audit"]}
+    assert {"collection.updated", "collection.deleted", "user.role_changed"} <= actions
+
+
+def test_staff_role_requires_verified_account(client_factory):
+    super_client = client_factory("super-verified@example.com")
+    client_factory("unverified-staff@example.com")
+    set_role("super-verified@example.com", "super_admin")
+    target_id = set_role("unverified-staff@example.com", "student")
+    with main.Session(main.engine) as session:
+        target = session.scalar(main.select(main.User).where(main.User.email == "unverified-staff@example.com"))
+        target.verified = False
+        session.commit()
+    response = super_client.patch(f"/api/admin/users/{target_id}/role", json={"role": "admin"})
+    assert response.status_code == 409
+
+
+def test_missing_role_row_fails_closed_to_student(client_factory):
+    client = client_factory("missing-role@example.com")
+    with main.Session(main.engine) as session:
+        user = session.scalar(main.select(main.User).where(main.User.email == "missing-role@example.com"))
+        session.delete(session.get(main.UserRole, user.id))
+        session.commit()
+    assert client.get("/api/me").json()["role"] == "student"
+    assert client.get("/api/admin/overview").status_code == 403
 
 
 def test_registration_requires_academic_details(link_sink):

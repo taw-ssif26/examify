@@ -32,12 +32,25 @@ Run backend tests with `../.venv/bin/pytest` from `backend`, and a frontend prod
 - Examination runner with timer, question palette, flagging, autosave, keyboard navigation, confirmation, automatic submission, results, review, download, and share.
 - Performance history, public template previews, anonymous server-scored leaderboard, profile, settings, and legal pages.
 - Public aggregate `/api/stats`, current-user `/api/me`, current-user `/api/profile` (GET/PUT), and anonymous `/api/leaderboard` endpoints. Profiles are stored separately from `users`; existing accounts without a profile can complete them at `/profile/edit`.
+- Role-based staff access with `student`, `admin`, and `super_admin` roles and an `/admin` dashboard. Admins can inspect users and attempts and edit/delete all collections; super admins can also assign roles. Privileged changes are recorded in the admin audit log. Roles use a separate `user_roles` table, so the existing `users` table is not altered.
 
 ## Deliberate integration boundaries
 
 Template and competition cards are labelled **design previews**; they are not presented as live inventory, events, or rankings. Dashboard analytics use real API data and show an integration state when a metric is unavailable.
 
-The current backend does not yet implement Google OAuth, password reset, public examination inventory, advanced examination visibility/scheduling, teacher/admin/moderation roles, topic-level analytics, or competition timestamps. Those areas should be connected to their respective APIs rather than filled with fabricated data.
+The current backend does not yet implement Google OAuth, password reset, public examination inventory, advanced examination visibility/scheduling, teacher roles, topic-level analytics, or competition timestamps. Site-settings editing and landing-page changes are separate slices. Those areas should be connected to their respective APIs rather than filled with fabricated data.
+
+## Manual super-admin bootstrap
+
+Public registration always creates a student. After registering and verifying an account, an operator can promote that existing account manually:
+
+```bash
+cd backend
+# Set DATABASE_URL and SECRET_KEY for the intended database first.
+../.venv/bin/python bootstrap_super_admin.py --email you@example.com --confirm
+```
+
+The command requires an existing verified account and an explicit `--confirm`; it never creates a user or accepts a role from a web request. Before running against Neon, inspect the existing schema for any manually added `users.role` column. This slice does not use or alter that column; it stores roles in `user_roles` and audit events in `admin_audit`.
 
 ## Deploy
 

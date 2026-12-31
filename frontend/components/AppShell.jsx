@@ -12,6 +12,7 @@ import {
   LogOut,
   Search,
   Settings,
+  ShieldCheck,
   Trophy,
   UserRound,
 } from "lucide-react";
@@ -98,6 +99,9 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
   const displayName = profile?.full_name || user.email?.split("@")[0] || "EK";
   const initials = displayName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
   const avatar = profile?.avatar;
+  const isStaff = user.role === "admin" || user.role === "super_admin";
+  const roleLabel = user.role === "super_admin" ? "SUPER ADMIN" : user.role === "admin" ? "ADMIN" : "STUDENT";
+  const items = isStaff ? [...navItems, { label: "Admin", href: "/admin", icon: ShieldCheck }] : navItems;
   const search = (event) => {
     event.preventDefault();
     if (query.trim()) router.push(`/exams?q=${encodeURIComponent(query.trim())}`);
@@ -107,9 +111,9 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
     <div className="app-shell">
       <aside className="app-sidebar">
         <Link href="/dashboard"><Brand compact /></Link>
-        <div className="sidebar-label">STUDENT WORKSPACE</div>
-        <nav className="sidebar-nav" aria-label="Student navigation">
-          {navItems.map((item) => {
+        <div className="sidebar-label">{isStaff ? "EKJAM WORKSPACE / STAFF" : "STUDENT WORKSPACE"}</div>
+        <nav className="sidebar-nav" aria-label={isStaff ? "Workspace and admin navigation" : "Student navigation"}>
+          {items.map((item) => {
             const Icon = item.icon;
             const active = item.href === "/exams?view=mine"
               ? pathname === "/exams" && new URLSearchParams(searchString).get("view") === "mine"
@@ -127,7 +131,7 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
       </aside>
       <div className="app-main">
         <header className="app-topbar">
-          <div className="app-topbar-left"><h1>{title}</h1><span className="badge emerald">STUDENT</span></div>
+          <div className="app-topbar-left"><h1>{title}</h1><span className={`badge ${user.role === "super_admin" ? "gold" : "emerald"}`}>{roleLabel}</span></div>
           <div className="app-topbar-right">
             <form className="topbar-search" onSubmit={search}><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search examinations" aria-label="Search examinations" /></form>
             <Link className="avatar" href="/profile" aria-label="Open profile">{avatar ? <img src={avatar} alt="" /> : initials}</Link>

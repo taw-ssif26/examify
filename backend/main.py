@@ -15,6 +15,8 @@ SECRET = os.getenv("SECRET_KEY") or ("dev-only-secret-change-me-0123456789" if L
 FRONT = os.getenv("FRONTEND_URL", "http://localhost:3000")
 engine = create_engine(DB, pool_pre_ping=True)
 ph = PasswordHasher()
+ROLES = ("student", "admin", "super_admin")
+STAFF_ROLES = ("admin", "super_admin")
 
 class Base(DeclarativeBase): pass
 class User(Base):
@@ -24,6 +26,24 @@ class User(Base):
     password: Mapped[str]
     verified: Mapped[bool] = mapped_column(default=False)
     session: Mapped[int] = mapped_column(default=0)
+
+class UserRole(Base):
+    """Separate role storage keeps existing users rows and manual columns untouched."""
+    __tablename__ = "user_roles"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    role: Mapped[str] = mapped_column(nullable=False, default="student")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+class AdminAudit(Base):
+    __tablename__ = "admin_audit"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    action: Mapped[str] = mapped_column(nullable=False)
+    target_type: Mapped[str] = mapped_column(nullable=False)
+    target_id: Mapped[str | None] = mapped_column(nullable=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
 class Profile(Base):
     """Detailed academic identity, kept separate from the existing users table."""
     __tablename__ = "profiles"
@@ -76,6 +96,26 @@ def me(req: Request, s: Session = Depends(db)):
     if not u or u.session != d["v"]: raise HTTPException(401, "Signed out")
     return u
 
+def role_for(u: User, s: Session):
+    row = s.get(UserRole, u.id)
+    # Unknown or missing role data always fails closed to student access.
+    return row.role if row and row.role in ROLES else "student"
+
+def require_admin(u: User = Depends(me), s: Session = Depends(db)):
+    if role_for(u, s) not in STAFF_ROLES:
+        raise HTTPException(403, "Admin access required")
+    return u
+
+def require_super_admin(u: User = Depends(me), s: Session = Depends(db)):
+    if role_for(u, s) != "super_admin":
+        raise HTTPException(403, "Super admin access required")
+    return u
+
+def write_audit(s: Session, actor: User, action: str, target_type: str, target_id=None, details=None):
+    s.add(AdminAudit(actor=actor.id, action=action, target_type=target_type,
+                     target_id=str(target_id) if target_id is not None else None,
+                     details=details or {}))
+
 class Creds(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -93,6 +133,9 @@ class Registration(ProfileInput):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     token: str | None = None
+
+class RoleUpdate(BaseModel):
+    role: Literal["student", "admin", "super_admin"]
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,30}$")
 AVATAR_RE = re.compile(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$")
@@ -152,7 +195,7 @@ def profile_view(profile):
     }
 
 def profile_payload(u: User, s: Session):
-    return {"email": u.email, "profile": profile_view(s.get(Profile, u.id))}
+    return {"email": u.email, "role": role_for(u, s), "profile": profile_view(s.get(Profile, u.id))}
 
 def save_profile(s: Session, u: User, data: ProfileInput):
     values = clean_profile(data)
@@ -189,6 +232,8 @@ def register(c: Registration, bg: BackgroundTasks, s: Session = Depends(db)):
         u.password = ph.hash(c.password)
         s.add(u)
         s.flush()
+        if s.get(UserRole, u.id) is None:
+            s.add(UserRole(user_id=u.id, role="student"))
         save_profile(s, u, c)
         bg.add_task(send_link, email, f"{FRONT}/login?verify={sign({'uid': u.id, 'kind': 'verify'}, 3600)}")
     return {"message": "Check your email for the verification link."}
@@ -204,7 +249,7 @@ def login(c: Creds, res: Response, s: Session = Depends(db)):
     if not u.verified: raise HTTPException(401, "Verify your email first (register again to resend).")
     res.set_cookie("session", sign({"uid": u.id, "v": u.session, "kind": "session"}, 604800),
         max_age=604800, httponly=True, samesite="lax", secure=FRONT.startswith("https"))
-    return {"email": u.email}
+    return {"email": u.email, "role": role_for(u, s)}
 
 @app.post("/api/logout")
 def logout(res: Response, u: User = Depends(me), s: Session = Depends(db)):
@@ -282,6 +327,143 @@ def get_profile(u: User = Depends(me), s: Session = Depends(db)):
 def update_profile(data: ProfileInput, u: User = Depends(me), s: Session = Depends(db)):
     save_profile(s, u, data)
     return profile_payload(u, s)
+
+def admin_user_view(u: User, s: Session):
+    profile = s.get(Profile, u.id)
+    return {
+        "id": u.id,
+        "email": u.email,
+        "verified": u.verified,
+        "role": role_for(u, s),
+        "full_name": profile.full_name if profile else None,
+        "class_name": profile.class_name if profile else None,
+        "institute": profile.institute if profile else None,
+    }
+
+def admin_collection_view(c: Collection, s: Session, include_questions=False):
+    owner = s.get(User, c.owner)
+    data = {
+        "id": c.id,
+        "owner_id": c.owner,
+        "owner_email": owner.email if owner else "Unknown user",
+        "title": c.title,
+        "count": len(c.questions or []),
+    }
+    if include_questions:
+        data["questions"] = c.questions or []
+    return data
+
+def admin_audit_view(entry: AdminAudit, s: Session):
+    actor = s.get(User, entry.actor)
+    return {
+        "id": entry.id,
+        "actor_id": entry.actor,
+        "actor_email": actor.email if actor else "Deleted user",
+        "action": entry.action,
+        "target_type": entry.target_type,
+        "target_id": entry.target_id,
+        "details": entry.details or {},
+        "created_at": entry.created_at.isoformat() if entry.created_at else None,
+    }
+
+@app.get("/api/admin/overview")
+def admin_overview(u: User = Depends(require_admin), s: Session = Depends(db)):
+    users = s.scalars(select(User)).all()
+    collections = s.scalars(select(Collection)).all()
+    attempts = s.scalars(select(Attempt)).all()
+    roles = {role: sum(role_for(user, s) == role for user in users) for role in ROLES}
+    return {"counts": {
+        "users": len(users),
+        "verified_users": sum(user.verified for user in users),
+        "collections": len(collections),
+        "attempts": len(attempts),
+        "completed_attempts": sum(attempt.result is not None for attempt in attempts),
+    }, "roles": roles}
+
+@app.get("/api/admin/users")
+def admin_users(u: User = Depends(require_admin), s: Session = Depends(db)):
+    users = s.scalars(select(User).order_by(User.id)).all()
+    return {"users": [admin_user_view(user, s) for user in users]}
+
+@app.patch("/api/admin/users/{user_id}/role")
+def change_user_role(user_id: int, data: RoleUpdate, u: User = Depends(require_super_admin), s: Session = Depends(db)):
+    target = s.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    if data.role in STAFF_ROLES and not target.verified:
+        raise HTTPException(409, "Verify the user before granting staff access")
+    previous = role_for(target, s)
+    if previous == "super_admin" and data.role != "super_admin":
+        super_admins = s.scalars(select(UserRole).where(UserRole.role == "super_admin")).all()
+        if len(super_admins) <= 1:
+            raise HTTPException(409, "Keep at least one super admin")
+    if previous != data.role:
+        row = s.get(UserRole, target.id)
+        if row is None:
+            row = UserRole(user_id=target.id, role=data.role)
+            s.add(row)
+        else:
+            row.role = data.role
+            row.updated_at = datetime.now(timezone.utc)
+        write_audit(s, u, "user.role_changed", "user", target.id, {"from": previous, "to": data.role})
+        s.commit()
+    return admin_user_view(target, s)
+
+@app.get("/api/admin/collections")
+def admin_collections(u: User = Depends(require_admin), s: Session = Depends(db)):
+    collections = s.scalars(select(Collection).order_by(Collection.id.desc())).all()
+    return {"collections": [admin_collection_view(collection, s) for collection in collections]}
+
+@app.get("/api/admin/collections/{collection_id}")
+def admin_collection_detail(collection_id: int, u: User = Depends(require_admin), s: Session = Depends(db)):
+    collection = s.get(Collection, collection_id)
+    if not collection:
+        raise HTTPException(404, "Collection not found")
+    return admin_collection_view(collection, s, include_questions=True)
+
+@app.put("/api/admin/collections/{collection_id}")
+def admin_update_collection(collection_id: int, data: Import, u: User = Depends(require_admin), s: Session = Depends(db)):
+    collection = s.get(Collection, collection_id)
+    if not collection:
+        raise HTTPException(404, "Collection not found")
+    write_audit(s, u, "collection.updated", "collection", collection.id,
+                {"previous_title": collection.title, "title": data.title, "question_count": len(data.questions)})
+    collection.title = data.title
+    collection.questions = [question.model_dump() for question in data.questions]
+    s.commit()
+    return admin_collection_view(collection, s, include_questions=True)
+
+@app.delete("/api/admin/collections/{collection_id}")
+def admin_delete_collection(collection_id: int, u: User = Depends(require_admin), s: Session = Depends(db)):
+    collection = s.get(Collection, collection_id)
+    if not collection:
+        raise HTTPException(404, "Collection not found")
+    write_audit(s, u, "collection.deleted", "collection", collection.id,
+                {"title": collection.title, "question_count": len(collection.questions or [])})
+    s.delete(collection)
+    s.commit()
+    return {}
+
+@app.get("/api/admin/attempts")
+def admin_attempts(u: User = Depends(require_admin), s: Session = Depends(db)):
+    attempts = s.scalars(select(Attempt).order_by(Attempt.id.desc())).all()
+    rows = []
+    for attempt in attempts:
+        owner = s.get(User, attempt.owner)
+        rows.append({
+            "id": attempt.id,
+            "owner_id": attempt.owner,
+            "owner_email": owner.email if owner else "Unknown user",
+            "title": attempt.title,
+            "completed": attempt.result is not None,
+            "score": attempt.result.get("score") if attempt.result else None,
+        })
+    return {"attempts": rows}
+
+@app.get("/api/admin/audit")
+def admin_audit(u: User = Depends(require_admin), s: Session = Depends(db)):
+    entries = s.scalars(select(AdminAudit).order_by(AdminAudit.id.desc()).limit(100)).all()
+    return {"audit": [admin_audit_view(entry, s) for entry in entries]}
 
 @app.get("/api/stats")
 def stats(s: Session = Depends(db)):
