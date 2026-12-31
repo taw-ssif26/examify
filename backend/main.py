@@ -212,7 +212,8 @@ def score(a):
 def load(id, u, s):
     a = s.get(Attempt, id, with_for_update=True)
     if not a or a.owner != u.id: raise HTTPException(404, "Not found")
-    if not a.result and a.deadline and time.time() > a.deadline + 3:
+    # The server deadline is authoritative: late answers cannot be changed or scored.
+    if not a.result and a.deadline is not None and time.time() >= a.deadline:
         a.result = score(a); s.commit()
     return a
 
