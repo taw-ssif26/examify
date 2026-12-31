@@ -27,7 +27,6 @@ import {
 import Brand, { BrandMark } from "@/components/Brand";
 import { Modal, Reveal, SectionHeading } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { arenaPreviews, templatePreviews } from "@/lib/preview-data";
 
 const features = [
   {
@@ -148,13 +147,21 @@ function Hero({ reduceMotion }) {
           <span><BarChart3 size={15} /> Personal progress tracking</span>
         </motion.div>
       </div>
-      <a className="scroll-cue" href="#platform-stats" aria-label="Scroll to platform statistics"><span>SCROLL TO DISCOVER</span><i /></a>
+      <a className="scroll-cue" href="#platform-stats" aria-label="SCROLL TO DISCOVER — platform statistics"><span>SCROLL TO DISCOVER</span><i /></a>
       <div className="hero-coordinates" aria-hidden="true">23.8°N / 90.4°E<br />KNOWLEDGE / DISCIPLINE / MASTERY</div>
     </section>
   );
 }
 
 function Navigation({ menuOpen, setMenuOpen, scrolled }) {
+  const menuButtonRef = useRef(null);
+  const mobileCloseRef = useRef(null);
+  const wasMenuOpen = useRef(false);
+  useEffect(() => {
+    if (menuOpen && !wasMenuOpen.current) mobileCloseRef.current?.focus();
+    if (!menuOpen && wasMenuOpen.current) menuButtonRef.current?.focus();
+    wasMenuOpen.current = menuOpen;
+  }, [menuOpen]);
   const links = [
     { label: "Explore", href: "#experience" },
     { label: "Examinations", href: "#examinations" },
@@ -162,11 +169,25 @@ function Navigation({ menuOpen, setMenuOpen, scrolled }) {
     { label: "Leaderboards", href: "/leaderboard" },
     { label: "About", href: "#about" },
   ];
+  const trapMobileMenu = (event) => {
+    if (event.key !== "Tab") return;
+    const items = Array.from(event.currentTarget.querySelectorAll('a[href], button:not([disabled])'));
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
   return (
     <>
-      <header className={`site-nav ${scrolled ? "is-scrolled" : ""}`}>
+      <header className={`site-nav ${scrolled ? "is-scrolled" : ""}`} aria-hidden={menuOpen || undefined} inert={menuOpen || undefined}>
         <div className="nav-inner">
-          <Link href="/" className="nav-brand" aria-label="EKJAM home"><Brand /></Link>
+          <Link href="/" className="nav-brand"><Brand /></Link>
           <nav className="desktop-nav" aria-label="Main navigation">
             {links.map((link) => <a key={link.label} href={link.href}>{link.label}</a>)}
           </nav>
@@ -174,15 +195,15 @@ function Navigation({ menuOpen, setMenuOpen, scrolled }) {
             <Link className="nav-login" href="/login">Log In</Link>
             <Link className="button button-small button-outline" href="/register">Get Started <ArrowUpRight size={14} /></Link>
           </div>
-          <button className="menu-toggle" type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen}>
+          <button ref={menuButtonRef} className="menu-toggle" type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen}>
             {menuOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
         </div>
       </header>
       <AnimatePresence>
         {menuOpen && (
-          <motion.div className="mobile-menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-            <div className="mobile-menu-top"><Brand /><button className="icon-button" type="button" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={22} /></button></div>
+          <motion.div className="mobile-menu" role="dialog" aria-modal="true" aria-label="Navigation menu" onKeyDown={trapMobileMenu} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
+            <div className="mobile-menu-top"><Brand /><button ref={mobileCloseRef} className="icon-button" type="button" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={22} /></button></div>
             <nav aria-label="Mobile navigation">
               {links.map((link, index) => (
                 <motion.a key={link.label} href={link.href} onClick={() => setMenuOpen(false)} initial={{ opacity: 0, x: -18 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.05 }}>
@@ -223,7 +244,7 @@ function Experience() {
   );
 }
 
-function ExaminationShowcase({ onSelect }) {
+function ExaminationShowcase({ onSelect, templates }) {
   const rail = useRef(null);
   const move = (direction) => rail.current?.scrollBy({ left: direction * Math.min(420, rail.current.clientWidth * 0.8), behavior: "smooth" });
   return (
@@ -233,27 +254,28 @@ function ExaminationShowcase({ onSelect }) {
           <SectionHeading eyebrow="EXAMINATION SHOWCASE" title={<>Choose your<br /><span>next challenge.</span></>} copy="Purpose-built formats for admission, revision, speed, and focused practice." />
           <div className="carousel-controls"><button type="button" onClick={() => move(-1)} aria-label="Previous examinations"><ChevronLeft size={19} /></button><button type="button" onClick={() => move(1)} aria-label="Next examinations"><ChevronRight size={19} /></button></div>
         </Reveal>
-        <div className="preview-notice"><span className="preview-dot" /> Template formats are design previews. Live examination inventory connects to your backend.</div>
+        <div className="preview-notice"><span className="preview-dot" /> Live templates from the EKJAM catalog. Select one to configure a real attempt.</div>
         <div className="exam-rail" ref={rail}>
-          {templatePreviews.slice(0, 5).map((template, index) => (
-            <article className={`exam-template exam-template-${template.accent}`} key={template.id}>
+          {templates.slice(0, 5).map((template, index) => (
+            <article className="exam-template" key={template.id}>
               <div className="template-art"><span>0{index + 1}</span><div className="template-orbit" /><BrandMark size={46} /></div>
               <div className="template-body">
-                <div className="template-category">{template.category}<span>PREVIEW</span></div>
+                <div className="template-category">{template.subject}<span>LIVE</span></div>
                 <h3>{template.title}</h3>
-                <p>{template.subject}</p>
-                <div className="template-meta"><span><BookOpen size={14} />{template.questions} questions</span><span><Clock3 size={14} />{template.duration ? `${template.duration} min` : "Untimed"}</span></div>
+                <p>{template.owner_name}</p>
+                <div className="template-meta"><span><BookOpen size={14} />{template.count} questions</span><span><Clock3 size={14} />{template.duration_minutes ? `${template.duration_minutes} min` : "Untimed"}</span></div>
                 <button type="button" className="text-link" onClick={() => onSelect(template)}>View template <ArrowUpRight size={15} /></button>
               </div>
             </article>
           ))}
         </div>
+        {!templates.length && <div className="empty-state compact-empty"><BookOpen size={25} /><h3>No published templates yet</h3><p>Teachers can publish a template from the Question Bank.</p></div>}
       </div>
     </section>
   );
 }
 
-function Arena() {
+function Arena({ competitions }) {
   return (
     <section className="arena-section" id="arena">
       <img className="arena-background" src="/images/arena-architecture.jpg" alt="Monumental dark academic arena illuminated by emerald light" loading="lazy" />
@@ -266,12 +288,12 @@ function Arena() {
           <Link className="button button-outline" href="/leaderboard">Enter the Arena <ArrowUpRight size={16} /></Link>
         </Reveal>
         <Reveal className="arena-panel" delay={0.12}>
-          <div className="arena-panel-head"><span>COMPETITION DESK</span><span className="live-label"><i /> PREVIEW</span></div>
+          <div className="arena-panel-head"><span>COMPETITION DESK</span><span className="live-label"><i /> LIVE</span></div>
           <div className="arena-list">
-            {arenaPreviews.map((item) => <div className="arena-row" key={item.id}><div><strong>{item.title}</strong><span>{item.meta}</span></div><span className="arena-type">{item.type}</span></div>)}
+            {competitions.map((item) => <div className="arena-row" key={item.id}><div><strong>{item.title}</strong><span>{item.subject} · {item.status}</span></div><span className="arena-type">{item.count} questions</span></div>)}
           </div>
-          <div className="arena-empty"><Trophy size={22} strokeWidth={1.3} /><div><strong>Live rankings are not connected yet</strong><p>Real competitions and performer rankings will appear here when the Arena API is enabled.</p></div></div>
-          <div className="arena-panel-foot"><span>NO FABRICATED RANKINGS</span><span>API INTEGRATION POINT</span></div>
+          <div className="arena-empty"><Trophy size={22} strokeWidth={1.3} /><div><strong>{competitions.length ? "Real competitions are ready" : "No scheduled competitions yet"}</strong><p>{competitions.length ? "Register and enter from the live Arena desk." : "Published competition schedules will appear here automatically."}</p></div></div>
+          <div className="arena-panel-foot"><span>SERVER-SCORED RANKINGS</span><span>LIVE API</span></div>
         </Reveal>
       </div>
     </section>
@@ -298,6 +320,9 @@ export default function LandingPage() {
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [stats, setStats] = useState(null);
   const [statsError, setStatsError] = useState("");
+  const [templates, setTemplates] = useState([]);
+  const [competitions, setCompetitions] = useState([]);
+  const [catalogError, setCatalogError] = useState("");
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -312,6 +337,18 @@ export default function LandingPage() {
   useEffect(() => {
     let active = true;
     api("stats").then((data) => active && setStats(data)).catch((error) => active && setStatsError(errorMessage(error)));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api("templates?page_size=5"), api("competitions?page_size=3")])
+      .then(([templateData, competitionData]) => {
+        if (!active) return;
+        setTemplates(templateData.templates || []);
+        setCompetitions(competitionData.competitions || []);
+      })
+      .catch((error) => active && setCatalogError(errorMessage(error)));
     return () => { active = false; };
   }, []);
 
@@ -337,8 +374,9 @@ export default function LandingPage() {
         </div>
       </section>
       <Experience />
-      <ExaminationShowcase onSelect={setSelectedTemplate} />
-      <Arena />
+      {catalogError && <p className="stats-note">{catalogError} Live catalog content is unavailable right now.</p>}
+      <ExaminationShowcase onSelect={setSelectedTemplate} templates={templates} />
+      <Arena competitions={competitions} />
       <section className="final-cta">
         <img src="/images/hero-citadel.jpg" alt="" loading="lazy" />
         <div className="final-cta-shade" />
@@ -346,7 +384,7 @@ export default function LandingPage() {
       </section>
       <Footer />
       <Modal open={!!selectedTemplate} onClose={() => setSelectedTemplate(null)} title={selectedTemplate?.title || "Template preview"} className="template-modal">
-        {selectedTemplate && <div className="template-modal-content"><div className="template-category">{selectedTemplate.category}<span>DESIGN PREVIEW</span></div><p>{selectedTemplate.description}</p><div className="template-meta"><span><BookOpen size={15} />{selectedTemplate.questions} questions</span><span><Clock3 size={15} />{selectedTemplate.duration ? `${selectedTemplate.duration} min` : "Untimed"}</span><span><ShieldCheck size={15} />{selectedTemplate.difficulty}</span></div><div className="modal-note">This is a template format preview, not a live examination. Connect the template API to publish and participate.</div><Link className="button button-primary" href={`/question-bank?template=${selectedTemplate.id}`}>Build a similar exam <ArrowRight size={16} /></Link></div>}
+        {selectedTemplate && <div className="template-modal-content"><div className="template-category">{selectedTemplate.subject}<span>LIVE CATALOG</span></div><p>{selectedTemplate.description || "A published EKJAM examination template."}</p><div className="template-meta"><span><BookOpen size={15} />{selectedTemplate.count} questions</span><span><Clock3 size={15} />{selectedTemplate.duration_minutes ? `${selectedTemplate.duration_minutes} min` : "Untimed"}</span><span><ShieldCheck size={15} />{selectedTemplate.difficulty}</span></div><div className="modal-note">This is a real published template. Sign in to configure and start an attempt from the template gallery.</div><Link className="button button-primary" href="/templates">Open live template gallery <ArrowRight size={16} /></Link></div>}
       </Modal>
     </main>
   );

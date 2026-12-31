@@ -1,4 +1,10 @@
 import os
+import sqlite3
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 os.environ["DATABASE_URL"] = "sqlite:////tmp/examify_test.db"
@@ -148,6 +154,24 @@ def test_timer_expiry_scores_on_server_reload(client_factory, link_sink):
     assert client.put(url + "/answer", json={"index": 0, "value": "A"}).status_code == 409
     assert client.post(url + "/submit").json()["result"]["score"] == 1
     assert client.get("/api/home").json()["attempts"][0]["score"] == 1
+
+
+def test_expired_attempt_duration_ends_at_deadline(client_factory):
+    client = client_factory("duration-deadline@example.com")
+    collection_id = make_collection(client, "Deadline duration", [mcq(answer="B", negative_marks=0)])
+    attempt = start_attempt(client, collection_id, minutes=1)
+    deadline = main.time.time() - 60
+    with main.Session(main.engine) as session:
+        stored = session.get(main.Attempt, attempt["id"])
+        stored.deadline = deadline
+        stored.started_at = main.datetime.fromtimestamp(deadline - 60, main.timezone.utc)
+        session.commit()
+    response = client.get(f"/api/attempts/{attempt['id']}")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert 58 <= data["duration_seconds"] <= 62
+    completed = main.datetime.fromisoformat(data["completed_at"])
+    assert abs(completed.timestamp() - deadline) < 2
 
 
 def test_deadline_rejects_late_answers_and_submission_scores(client_factory, link_sink):
@@ -411,6 +435,10 @@ def test_admin_can_toggle_registration_and_preserve_verification_resend(client_f
         assert admin_client.put("/api/admin/settings", json={"registration_enabled": True}).status_code == 200
         enabled_payload = {"email": "enabled@example.com", "password": PASSWORD, **profile_data(username="enabled_user")}
         assert enabled_client.post("/api/register", json=enabled_payload).status_code == 200
+        assert admin_client.put("/api/admin/settings", json={"support_email": "support@example.com"}).status_code == 200
+        assert admin_client.put("/api/admin/settings", json={"support_email": None}).status_code == 200
+        assert admin_client.get("/api/admin/settings").json()["support_email"] is None
+        assert admin_client.put("/api/admin/settings", json={"site_name": "   "}).status_code == 422
     finally:
         resend_client.close()
         blocked_client.close()
@@ -425,5 +453,539 @@ def test_registration_requires_academic_details(link_sink):
     try:
         response = client.post("/api/register", json={"email": "incomplete@example.com", "password": PASSWORD})
         assert response.status_code == 422
+    finally:
+        client.close()
+
+
+def test_import_rejects_blank_required_content(client_factory):
+    client = client_factory("blank-import@example.com")
+    payload = {
+        "schema_version": "1.0",
+        "title": "   ",
+        "questions": [{
+            "type": "text", "question": "   ", "options": [], "answer": "   ",
+            "accepted": [""], "tolerance": 0, "explanation": "", "marks": 1,
+            "negative_marks": 0,
+        }],
+    }
+    response = client.post("/api/collections", json=payload)
+    assert response.status_code == 422
+    assert client.get("/api/home").json()["collections"] == []
+
+
+def test_unsafe_numeric_values_cannot_crash_scoring(client_factory):
+    client = client_factory("numeric-safety@example.com")
+    question = {
+        "type": "numeric", "question": "Numeric answer", "options": [],
+        "answer": "1e999999999", "accepted": [], "tolerance": 0,
+        "explanation": "", "marks": 1, "negative_marks": 0,
+    }
+    response = client.post("/api/collections", json={
+        "schema_version": "1.0", "title": "Unsafe numeric", "questions": [question],
+    })
+    assert response.status_code == 422
+
+    # Legacy or directly imported rows must also fail closed instead of raising
+    # decimal.Overflow when a different answer is submitted.
+    collection_id = make_collection(client, "Legacy numeric", [mcq()])
+    with main.Session(main.engine) as session:
+        collection = session.get(main.Collection, collection_id)
+        collection.questions = [{
+            "type": "numeric", "question": "Legacy", "options": [],
+            "answer": "1e999999999", "accepted": [], "tolerance": 0,
+            "explanation": "", "marks": 1, "negative_marks": 0,
+        }]
+        session.commit()
+    attempt = start_attempt(client, collection_id)
+    url = f"/api/attempts/{attempt['id']}"
+    assert client.put(url + "/answer", json={"index": 0, "value": "1"}).status_code == 200
+    result = client.post(url + "/submit")
+    assert result.status_code == 200, result.text
+    assert result.json()["result"]["rows"][0]["status"] == "incorrect"
+
+
+def test_unverified_staff_role_fails_closed(client_factory):
+    client = client_factory("unverified-staff@example.com")
+    user_id = set_role("unverified-staff@example.com", "admin")
+    with main.Session(main.engine) as session:
+        user = session.get(main.User, user_id)
+        user.verified = False
+        session.commit()
+    assert client.get("/api/admin/overview").status_code == 403
+    assert client.get("/api/me").json()["role"] == "student"
+
+
+def test_production_registration_requires_email_configuration(monkeypatch):
+    monkeypatch.setattr(main, "LOCAL", False)
+    monkeypatch.delenv("BREVO_API_KEY", raising=False)
+    monkeypatch.delenv("SENDER_EMAIL", raising=False)
+    client = TestClient(main.app)
+    try:
+        response = client.post("/api/register", json={
+            "email": "no-email-config@example.com", "password": PASSWORD,
+            **profile_data(username="no_email_config"),
+        })
+        assert response.status_code == 503
+        with main.Session(main.engine) as session:
+            assert session.scalar(main.select(main.User).where(
+                main.User.email == "no-email-config@example.com"
+            )) is None
+    finally:
+        client.close()
+
+
+def test_home_finalizes_expired_attempt(client_factory):
+    client = client_factory("lazy-expiry@example.com")
+    collection_id = make_collection(client, "Expiry", [mcq(answer="B", negative_marks=0)])
+    attempt = start_attempt(client, collection_id, minutes=1)
+    url = f"/api/attempts/{attempt['id']}"
+    assert client.put(url + "/answer", json={"index": 0, "value": "B"}).status_code == 200
+    with main.Session(main.engine) as session:
+        stored = session.get(main.Attempt, attempt["id"])
+        stored.deadline = main.time.time() - 1
+        session.commit()
+    home = client.get("/api/home")
+    assert home.status_code == 200
+    assert home.json()["attempts"][0]["score"] == 1
+    assert client.get(url).json()["result"]["score"] == 1
+
+
+def test_email_delivery_failure_is_retryable(monkeypatch):
+    monkeypatch.setattr(main, "LOCAL", False)
+    monkeypatch.setenv("BREVO_API_KEY", "test-only-key")
+    monkeypatch.setenv("SENDER_EMAIL", "sender@example.com")
+    def fail_send(*_):
+        raise RuntimeError("simulated delivery failure")
+    monkeypatch.setattr(main, "send_link", fail_send)
+    client = TestClient(main.app)
+    payload = {
+        "email": "retry-email@example.com", "password": PASSWORD,
+        **profile_data(username="retry_email"),
+    }
+    try:
+        assert client.post("/api/register", json=payload).status_code == 503
+        with main.Session(main.engine) as session:
+            user = session.scalar(main.select(main.User).where(main.User.email == "retry-email@example.com"))
+            assert user is not None and not user.verified
+        monkeypatch.setattr(main, "send_link", lambda *_: None)
+        assert client.post("/api/register", json=payload).status_code == 200
+    finally:
+        client.close()
+
+
+def test_empty_legacy_collection_cannot_start(client_factory):
+    client = client_factory("empty-collection@example.com")
+    with main.Session(main.engine) as session:
+        user = session.scalar(main.select(main.User).where(main.User.email == "empty-collection@example.com"))
+        session.add(main.Collection(owner=user.id, title="Empty legacy", questions=[]))
+        session.commit()
+        collection_id = session.scalar(main.select(main.Collection.id).where(main.Collection.title == "Empty legacy"))
+    response = client.post("/api/attempts", json={"collection_id": collection_id, "shuffle": False})
+    assert response.status_code == 422
+
+
+def test_stats_leaderboard_and_admin_summaries_use_real_aggregates(client_factory):
+    owner = client_factory("aggregate-owner@example.com")
+    other = client_factory("aggregate-other@example.com")
+    collection_id = make_collection(owner, "Aggregate physics", [mcq(answer="B", negative_marks=0.25)])
+    first = start_attempt(owner, collection_id)
+    first_url = f"/api/attempts/{first['id']}"
+    assert owner.put(first_url + "/answer", json={"index": 0, "value": "B"}).status_code == 200
+    assert owner.post(first_url + "/submit").json()["result"]["score"] == 1
+    second = start_attempt(owner, collection_id)
+    second_url = f"/api/attempts/{second['id']}"
+    assert owner.put(second_url + "/answer", json={"index": 0, "value": "A"}).status_code == 200
+    assert owner.post(second_url + "/submit").json()["result"]["score"] == -0.25
+    other_collection = make_collection(other, "Incomplete physics", [mcq()])
+    start_attempt(other, other_collection)
+
+    anonymous = TestClient(main.app)
+    try:
+        assert anonymous.get("/api/stats").json() == {
+            "examinations": 2, "questions": 2, "students": 2, "attempts": 2,
+        }
+        students = anonymous.get("/api/leaderboard").json()["students"]
+        assert len(students) == 1
+        assert students[0]["attempts"] == 2
+        assert students[0]["score"] == 0.75
+        assert students[0]["best"] == 1
+        assert set(students[0]) == {"id", "name", "attempts", "score", "best"}
+    finally:
+        anonymous.close()
+
+    set_role("aggregate-owner@example.com", "super_admin")
+    collections = owner.get("/api/admin/collections").json()["collections"]
+    aggregate_collection = next(collection for collection in collections if collection["title"] == "Aggregate physics")
+    assert aggregate_collection["count"] == 1
+    assert aggregate_collection["owner_email"] == "aggregate-owner@example.com"
+    attempts = owner.get("/api/admin/attempts").json()["attempts"]
+    assert len(attempts) == 3
+    owner_attempts = [attempt for attempt in attempts if attempt["owner_id"] == aggregate_collection["owner_id"]]
+    assert len(owner_attempts) == 2
+    assert all(attempt["completed"] for attempt in owner_attempts)
+    assert {attempt["score"] for attempt in owner_attempts} == {1, -0.25}
+    assert any(not attempt["completed"] for attempt in attempts)
+
+
+def test_concurrent_super_admin_demotions_keep_one(client_factory):
+    client_factory("race-a@example.com")
+    client_factory("race-b@example.com")
+    first_id = set_role("race-a@example.com", "super_admin")
+    second_id = set_role("race-b@example.com", "super_admin")
+    barrier = threading.Barrier(2)
+
+    def demote(actor_id, target_id):
+        with main.Session(main.engine) as session:
+            actor = session.get(main.User, actor_id)
+            barrier.wait(timeout=10)
+            try:
+                main.change_user_role(target_id, main.RoleUpdate(role="student"), actor, session)
+                return 200
+            except main.HTTPException as error:
+                return error.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(lambda pair: demote(*pair), [(first_id, second_id), (second_id, first_id)]))
+    assert sorted(statuses) == [200, 409]
+    with main.Session(main.engine) as session:
+        remaining = session.scalars(main.select(main.UserRole).where(
+            main.UserRole.role == "super_admin"
+        )).all()
+        assert len(remaining) == 1
+
+
+def test_alembic_upgrades_oldest_legacy_schema_without_data_loss(tmp_path):
+    database = tmp_path / "oldest-legacy.db"
+    with sqlite3.connect(database) as connection:
+        connection.executescript("""
+            CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR NOT NULL UNIQUE, password VARCHAR NOT NULL, verified BOOLEAN NOT NULL, session INTEGER NOT NULL);
+            CREATE TABLE collections (id INTEGER PRIMARY KEY, owner INTEGER, title VARCHAR NOT NULL, questions JSON NOT NULL);
+            CREATE TABLE attempts (id INTEGER PRIMARY KEY, owner INTEGER, title VARCHAR NOT NULL, snapshot JSON NOT NULL, answers JSON, deadline FLOAT, result JSON);
+            INSERT INTO users VALUES (1, 'oldest@example.com', 'legacy-hash', 1, 0);
+            INSERT INTO collections VALUES (1, 1, 'Legacy collection', '[]');
+            INSERT INTO attempts VALUES (1, 1, 'Legacy collection', '[]', '{}', NULL, NULL);
+        """)
+    environment = os.environ.copy()
+    environment.update({"DATABASE_URL": f"sqlite:///{database}", "APP_ENV": "development", "EKJAM_SKIP_CREATE_ALL": "1"})
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=Path(__file__).parent, env=environment, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT email FROM users").fetchall() == [("oldest@example.com",)]
+        assert connection.execute("SELECT title, visibility FROM collections").fetchall() == [("Legacy collection", "private")]
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "001_production_schema"
+    refused = subprocess.run(
+        [sys.executable, "-m", "alembic", "downgrade", "base"],
+        cwd=Path(__file__).parent, env=environment, capture_output=True, text=True,
+    )
+    assert refused.returncode != 0
+    assert "Refusing destructive downgrade" in refused.stdout + refused.stderr
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT email FROM users").fetchall() == [("oldest@example.com",)]
+
+    empty_database = tmp_path / "empty-migration.db"
+    empty_environment = os.environ.copy()
+    empty_environment.update({"DATABASE_URL": f"sqlite:///{empty_database}", "APP_ENV": "development", "EKJAM_SKIP_CREATE_ALL": "1"})
+    for command in (["upgrade", "head"], ["downgrade", "base"]):
+        completed = subprocess.run(
+            [sys.executable, "-m", "alembic", *command],
+            cwd=Path(__file__).parent, env=empty_environment, capture_output=True, text=True,
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_bootstrap_inspection_never_creates_missing_schema(tmp_path):
+    database = tmp_path / "bootstrap-inspection.db"
+    environment = os.environ.copy()
+    environment["DATABASE_URL"] = f"sqlite:///{database}"
+    environment.pop("EKJAM_SKIP_CREATE_ALL", None)
+    result = subprocess.run(
+        [sys.executable, "bootstrap_super_admin.py", "--inspect-schema"],
+        cwd=Path(__file__).parent, env=environment, capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "missing tables" in result.stdout + result.stderr
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall() == []
+
+
+def test_public_catalog_publishing_permissions_and_answer_hiding(client_factory):
+    student = client_factory("catalog-student@example.com")
+    teacher = client_factory("catalog-teacher@example.com")
+    set_role("catalog-teacher@example.com", "teacher")
+    private_id = make_collection(student, "Private catalog item", [mcq()])
+    payload = {
+        "schema_version": "1.0", "title": "Public physics", "subject": "Physics",
+        "description": "A live public examination", "difficulty": "Intermediate",
+        "duration_minutes": 20, "published": True, "visibility": "public",
+        "questions": [mcq(answer="B")],
+    }
+    assert student.post("/api/collections", json=payload).status_code == 403
+    response = teacher.post("/api/collections", json=payload)
+    assert response.status_code == 200, response.text
+    public_id = response.json()["id"]
+    anonymous = TestClient(main.app)
+    try:
+        catalog = anonymous.get("/api/exams").json()["examinations"]
+        assert any(item["id"] == public_id for item in catalog)
+        detail = anonymous.get(f"/api/exams/{public_id}")
+        assert detail.status_code == 200
+        assert "answer" not in detail.json()["questions"][0]
+        assert "accepted" not in detail.json()["questions"][0]
+        with main.Session(main.engine) as session:
+            collection = session.get(main.Collection, public_id)
+            question = dict(collection.questions[0])
+            question["correct"] = "B"
+            question["solution"] = "must-not-leak"
+            collection.questions = [question]
+            session.commit()
+        detail = anonymous.get(f"/api/exams/{public_id}")
+        assert "correct" not in detail.json()["questions"][0]
+        assert "solution" not in detail.json()["questions"][0]
+    finally:
+        anonymous.close()
+    other = client_factory("catalog-other@example.com")
+    assert other.post("/api/attempts", json={"collection_id": private_id}).status_code == 404
+    active = other.post("/api/attempts", json={"collection_id": public_id, "shuffle": False})
+    assert active.status_code == 200
+    assert "correct" not in active.json()["questions"][0]
+    assert "solution" not in active.json()["questions"][0]
+
+
+def test_competition_registration_and_schedule(client_factory):
+    teacher = client_factory("competition-teacher@example.com")
+    student = client_factory("competition-student@example.com")
+    set_role("competition-teacher@example.com", "teacher")
+    now = main.datetime.now(main.timezone.utc)
+    response = teacher.post("/api/collections", json={
+        "schema_version": "1.0", "title": "Live arena", "subject": "General",
+        "questions": [mcq(answer="B")], "published": True, "visibility": "public",
+        "is_competition": True, "starts_at": (now - main.timedelta(hours=1)).isoformat(),
+        "ends_at": (now + main.timedelta(hours=1)).isoformat(), "duration_minutes": 15,
+    })
+    assert response.status_code == 200, response.text
+    collection_id = response.json()["id"]
+    assert student.post(f"/api/competitions/{collection_id}/register", json={}).status_code == 200
+    assert student.post("/api/attempts", json={"collection_id": collection_id, "shuffle": False}).status_code == 200
+    events = TestClient(main.app).get("/api/competitions").json()["competitions"]
+    assert any(event["id"] == collection_id and event["registered"] is False for event in events)
+
+
+def test_password_reset_revokes_sessions_and_accepts_new_password(client_factory, monkeypatch):
+    client = client_factory("reset@example.com")
+    links = {}
+    monkeypatch.setattr(main, "send_reset_link", lambda email, link: links.__setitem__(email, link))
+    assert client.post("/api/auth/forgot-password", json={"email": "reset@example.com"}).status_code == 200
+    raw_token = parse_qs(urlparse(links["reset@example.com"]).query)["reset"][0]
+    response = client.post("/api/auth/reset-password", json={"token": raw_token, "password": "newpassword123"})
+    assert response.status_code == 200, response.text
+    assert client.get("/api/me").status_code == 401
+    new_client = TestClient(main.app)
+    try:
+        assert new_client.post("/api/login", json={"email": "reset@example.com", "password": "newpassword123"}).status_code == 200
+        assert new_client.post("/api/auth/reset-password", json={"token": raw_token, "password": "anotherpassword"}).status_code == 400
+    finally:
+        new_client.close()
+
+    def unexpected_delivery_error(*_):
+        raise ValueError("unexpected provider failure")
+    monkeypatch.setattr(main, "send_reset_link", unexpected_delivery_error)
+    for address in ("reset@example.com", "unknown-reset@example.com"):
+        response = client.post("/api/auth/forgot-password", json={"email": address})
+        assert response.status_code == 200
+        assert response.json()["message"].startswith("If an account matches")
+
+
+def test_topic_and_timing_analytics(client_factory):
+    client = client_factory("analytics@example.com")
+    question = mcq(answer="B")
+    question["topic"] = "Mechanics"
+    collection_id = make_collection(client, "Analytics physics", [question])
+    attempt = start_attempt(client, collection_id)
+    url = f"/api/attempts/{attempt['id']}"
+    client.put(url + "/answer", json={"index": 0, "value": "B"})
+    client.post(url + "/submit")
+    data = client.get("/api/analytics").json()
+    assert data["summary"]["completed"] == 1
+    assert data["topics"][0]["topic"] == "Mechanics"
+    assert data["topics"][0]["accuracy"] == 100
+    assert data["trend"][0]["score"] == 1
+
+
+def test_public_profile_is_opt_in_and_aggregate_only(client_factory):
+    client = client_factory("public-profile@example.com", username="public_user", public_visible=True)
+    with main.Session(main.engine) as session:
+        session.add(main.SiteSettings(id=1, public_profiles_enabled=True))
+        session.commit()
+    anonymous = TestClient(main.app)
+    try:
+        response = anonymous.get("/api/public/profiles/public_user")
+        assert response.status_code == 200, response.text
+        assert "public-profile@example.com" not in response.text
+        assert "email" not in response.json()["profile"]
+        with main.Session(main.engine) as session:
+            session.get(main.SiteSettings, 1).public_profiles_enabled = False
+            session.commit()
+        assert anonymous.get("/api/public/profiles/public_user").status_code == 404
+    finally:
+        anonymous.close()
+    assert client.get("/api/me").json()["profile"]["public_visible"] is True
+
+
+def test_admin_pagination_and_health(client_factory):
+    admin = client_factory("pagination-admin@example.com")
+    client_factory("pagination-student-one@example.com")
+    client_factory("pagination-student-two@example.com")
+    set_role("pagination-admin@example.com", "super_admin")
+    response = admin.get("/api/admin/users?page=1&page_size=1")
+    assert response.status_code == 200
+    assert len(response.json()["users"]) == 1
+    assert response.json()["pagination"]["total"] == 3
+    assert admin.get("/api/admin/health").json()["status"] == "ok"
+    assert TestClient(main.app).get("/api/health").json()["status"] == "ok"
+
+
+def test_unknown_login_and_mismatched_verification_token(client_factory):
+    client = TestClient(main.app)
+    try:
+        response = client.post("/api/login", json={"email": "missing@example.com", "password": PASSWORD})
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Wrong email or password"
+    finally:
+        client.close()
+
+    client = client_factory("known@example.com")
+    other = client_factory("other-token@example.com")
+    with main.Session(main.engine) as session:
+        other_user = session.scalar(main.select(main.User).where(main.User.email == "other-token@example.com"))
+        other_user.verified = False
+        session.commit()
+        token = main.sign({"uid": other_user.id, "kind": "verify"}, 3600)
+    response = client.post("/api/login", json={"email": "known@example.com", "password": PASSWORD, "token": token})
+    assert response.status_code == 401
+    assert "does not belong" in response.json()["detail"]
+
+
+def test_unverified_staff_cannot_publish(client_factory):
+    client = client_factory("revoked-teacher@example.com")
+    set_role("revoked-teacher@example.com", "teacher")
+    with main.Session(main.engine) as session:
+        user = session.scalar(main.select(main.User).where(main.User.email == "revoked-teacher@example.com"))
+        user.verified = False
+        session.commit()
+    response = client.post("/api/collections", json={
+        "schema_version": "1.0", "title": "Revoked publishing", "questions": [mcq()],
+        "published": True, "visibility": "public",
+    })
+    assert response.status_code == 403
+    assert client.get("/api/teacher/overview").status_code == 403
+
+
+def test_partial_profile_update_preserves_privacy_and_avatar(client_factory, monkeypatch):
+    client = client_factory(
+        "partial-profile@example.com", username="partial_profile", avatar=AVATAR,
+        public_visible=True, show_institute=False, show_class=False, show_bio=False,
+    )
+    calls = []
+    monkeypatch.setattr(main, "store_avatar", lambda value, *_: calls.append(value) or value)
+    response = client.put("/api/profile", json={
+        "full_name": "Partial Update", "class_name": "HSC", "institute": "Test Institute",
+    })
+    assert response.status_code == 200, response.text
+    profile = response.json()["profile"]
+    assert profile["avatar"] == AVATAR
+    assert profile["public_visible"] is True
+    assert profile["show_institute"] is False
+    assert profile["show_class"] is False
+    assert profile["show_bio"] is False
+    assert calls == []
+
+
+def test_public_profile_excludes_private_attempt_titles(client_factory):
+    client = client_factory("private-profile@example.com", username="private_profile", public_visible=True)
+    set_role("private-profile@example.com", "teacher")
+    private_id = make_collection(client, "Private title must stay private", [mcq(answer="B", negative_marks=0)])
+    private_attempt = start_attempt(client, private_id)
+    client.put(f"/api/attempts/{private_attempt['id']}/answer", json={"index": 0, "value": "A"})
+    client.post(f"/api/attempts/{private_attempt['id']}/submit")
+    public_response = client.post("/api/collections", json={
+        "schema_version": "1.0", "title": "Public profile result", "questions": [mcq(answer="B", negative_marks=0)],
+        "published": True, "visibility": "public",
+    })
+    assert public_response.status_code == 200
+    public_attempt = start_attempt(client, public_response.json()["id"])
+    client.put(f"/api/attempts/{public_attempt['id']}/answer", json={"index": 0, "value": "B"})
+    client.post(f"/api/attempts/{public_attempt['id']}/submit")
+    with main.Session(main.engine) as session:
+        session.add(main.SiteSettings(id=1, public_profiles_enabled=True))
+        session.commit()
+    anonymous = TestClient(main.app)
+    try:
+        response = anonymous.get("/api/public/profiles/private_profile")
+        assert response.status_code == 200, response.text
+        assert "Private title must stay private" not in response.text
+        assert [row["title"] for row in response.json()["recent_attempts"]] == ["Public profile result"]
+        assert response.json()["stats"]["completed_attempts"] == 1
+        assert response.json()["stats"]["best_score"] == 1
+    finally:
+        anonymous.close()
+
+
+def test_maintenance_mode_allows_login_and_blocks_workspace(client_factory, monkeypatch):
+    client = client_factory("maintenance-login@example.com")
+    with main.Session(main.engine) as session:
+        session.add(main.SiteSettings(id=1, maintenance_mode=True))
+        session.commit()
+    monkeypatch.setattr(main, "PRODUCTION", True)
+    response = client.post("/api/login", json={"email": "maintenance-login@example.com", "password": PASSWORD})
+    assert response.status_code == 200, response.text
+    anonymous = TestClient(main.app)
+    try:
+        assert anonymous.get("/api/home").status_code == 503
+    finally:
+        anonymous.close()
+
+
+def test_google_callback_uses_verified_identity_and_issues_usable_session(monkeypatch):
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return self.payload
+
+    monkeypatch.setattr(main.httpx, "post", lambda *_, **__: FakeResponse({"access_token": "test-access-token"}))
+    monkeypatch.setattr(main.httpx, "get", lambda *_, **__: FakeResponse({
+        "sub": "google-test-subject", "email": "oauth@example.com", "email_verified": True,
+        "name": "OAuth Student",
+    }))
+    client = TestClient(main.app)
+    try:
+        state = main.sign({"kind": "oauth_state", "nonce": "test-nonce"}, 600)
+        response = client.get(f"/api/auth/google/callback?code=test-code&state={state}", follow_redirects=False)
+        assert response.status_code == 303, response.text
+        assert response.headers["location"] == "/login?oauth=success"
+        me = client.get("/api/me")
+        assert me.status_code == 200, me.text
+        assert me.json()["email"] == "oauth@example.com"
+        assert me.json()["profile"]["full_name"] == "OAuth Student"
+    finally:
+        client.close()
+
+
+def test_google_authorization_url_is_credential_driven(monkeypatch):
+    monkeypatch.setattr(main, "GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setattr(main, "GOOGLE_CLIENT_SECRET", "test-secret")
+    client = TestClient(main.app)
+    try:
+        response = client.get("/api/auth/google/start")
+        assert response.status_code == 200
+        assert response.json()["authorization_url"].startswith("https://accounts.google.com/")
+        assert "state=" in response.json()["authorization_url"]
     finally:
         client.close()

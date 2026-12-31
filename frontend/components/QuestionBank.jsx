@@ -10,7 +10,7 @@ import useHome from "@/lib/useHome";
 
 const PROMPT = `Convert the questions in my images/text to JSON only (no markdown, no extra text):\n{"schema_version":"1.0","title":"...","questions":[{"type":"mcq|text|numeric","question":"...","options":[{"id":"A","text":"..."}],"answer":"option id or value","accepted":[],"tolerance":0,"explanation":"","marks":1,"negative_marks":0}]}\nKeep the original wording and language. Never invent an answer; if unknown or unreadable, set "answer" to "" so I can fix it.`;
 
-const emptyManual = { title: "", type: "mcq", question: "", options: ["", "", "", ""], answer: "A", textAnswer: "", explanation: "", marks: 1, negativeMarks: 0 };
+const emptyManual = { title: "", type: "mcq", question: "", options: ["", "", "", ""], answer: "A", textAnswer: "", explanation: "", topic: "General", marks: 1, negativeMarks: 0 };
 
 export default function QuestionBank() {
   const { home, error, loading, refresh } = useHome();
@@ -21,8 +21,16 @@ export default function QuestionBank() {
   const [message, setMessage] = useState("");
   const [tone, setTone] = useState("error");
   const [template, setTemplate] = useState("");
+  const [publishing, setPublishing] = useState({ subject: "General", visibility: "private", published: false, is_template: false, is_competition: false, starts_at: "", ends_at: "", duration_minutes: 0 });
 
   useEffect(() => { setTemplate(new URLSearchParams(window.location.search).get("template") || ""); }, []);
+  const publishingPayload = () => ({
+    ...publishing,
+    duration_minutes: Number(publishing.duration_minutes) || 0,
+    starts_at: publishing.starts_at ? new Date(publishing.starts_at).toISOString() : null,
+    ends_at: publishing.ends_at ? new Date(publishing.ends_at).toISOString() : null,
+  });
+  const updatePublishing = (key, value) => setPublishing((previous) => ({ ...previous, [key]: value }));
 
   const notify = (text, nextTone = "success") => { setMessage(text); setTone(nextTone); };
 
@@ -32,7 +40,7 @@ export default function QuestionBank() {
     setMessage("");
     try {
       const data = JSON.parse(json);
-      await api("collections", data);
+      await api("collections", { ...data, ...publishingPayload() });
       setJson("");
       notify("Question collection validated and saved.");
       await refresh();
@@ -50,7 +58,7 @@ export default function QuestionBank() {
       if (manual.type === "mcq" && (options.length < 2 || !options.some((option) => option.id === manual.answer))) throw new Error("Add at least two options and choose a valid correct answer.");
       const answer = manual.type === "mcq" ? manual.answer : manual.textAnswer.trim();
       if (!answer) throw new Error("Enter the correct answer before saving.");
-      const payload = { schema_version: "1.0", title: manual.title.trim(), questions: [{ type: manual.type, question: manual.question.trim(), options, answer, accepted: [], tolerance: 0, explanation: manual.explanation.trim(), marks: Number(manual.marks), negative_marks: Number(manual.negativeMarks) }] };
+      const payload = { schema_version: "1.0", title: manual.title.trim(), ...publishingPayload(), questions: [{ type: manual.type, question: manual.question.trim(), options, answer, accepted: [], tolerance: 0, explanation: manual.explanation.trim(), topic: manual.topic || "General", marks: Number(manual.marks), negative_marks: Number(manual.negativeMarks) }] };
       await api("collections", payload);
       setManual(emptyManual);
       notify("Question saved to a new collection.");
@@ -69,7 +77,8 @@ export default function QuestionBank() {
     <AppShell title="Question Bank">
       {loading ? <LoadingBlock label="Opening your question bank" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : <>
         <div className="page-heading"><div><div className="eyebrow"><span />QUESTION BANK / CREATOR</div><h2>Build with precision.</h2><p>Import validated questions or create a new one manually. Every saved collection can become an examination.</p></div><span className="badge emerald">{home.collections.length} COLLECTIONS</span></div>
-        {template && <div className="integration-banner"><FileJson size={17} /><div><strong>Template format selected</strong><p>“{template}” is a design preview. Create your own validated questions below to build the examination.</p></div></div>}
+        {template && <div className="integration-banner"><FileJson size={17} /><div><strong>Template reference selected</strong><p>Use the validated JSON below to create your own examination. Publishing still requires a verified teacher or staff account.</p></div></div>}
+        <section className="panel publishing-panel"><div className="panel-head"><h3>Catalog & publishing</h3><span>TEACHER CONTROLS</span></div><div className="panel-body form-grid"><div className="field"><label htmlFor="publish-subject">Subject</label><input id="publish-subject" value={publishing.subject} onChange={(event) => updatePublishing("subject", event.target.value)} /></div><div className="field"><label htmlFor="publish-visibility">Visibility</label><select id="publish-visibility" className="input" value={publishing.visibility} onChange={(event) => updatePublishing("visibility", event.target.value)}><option value="private">Private</option><option value="public">Public catalog</option></select></div><div className="field"><label htmlFor="publish-duration">Default duration (minutes)</label><input id="publish-duration" type="number" min="0" max="600" value={publishing.duration_minutes} onChange={(event) => updatePublishing("duration_minutes", event.target.value)} /></div><label className="checkbox"><input type="checkbox" checked={publishing.published} onChange={(event) => updatePublishing("published", event.target.checked)} /> Publish immediately</label><label className="checkbox"><input type="checkbox" checked={publishing.is_template} onChange={(event) => updatePublishing("is_template", event.target.checked)} /> Template gallery</label><label className="checkbox"><input type="checkbox" checked={publishing.is_competition} onChange={(event) => updatePublishing("is_competition", event.target.checked)} /> Competition</label><div className="field"><label htmlFor="publish-starts">Starts at (competitions)</label><input id="publish-starts" type="datetime-local" value={publishing.starts_at} onChange={(event) => updatePublishing("starts_at", event.target.value)} /></div><div className="field"><label htmlFor="publish-ends">Ends at (competitions)</label><input id="publish-ends" type="datetime-local" value={publishing.ends_at} onChange={(event) => updatePublishing("ends_at", event.target.value)} /></div><p className="field-hint full">Students can save private collections. Publishing, templates, and competitions require the teacher role.</p></div></section>
         <div className="builder-layout">
           <section className="panel builder-panel">
             <div className="panel-head"><div className="mode-tabs"><button type="button" className={mode === "import" ? "active" : ""} onClick={() => setMode("import")}>Import JSON</button><button type="button" className={mode === "manual" ? "active" : ""} onClick={() => setMode("manual")}>Manual entry</button></div><FileJson size={18} /></div>
@@ -82,6 +91,7 @@ export default function QuestionBank() {
                 <div className="field full"><label htmlFor="manual-title">Collection title</label><input id="manual-title" value={manual.title} onChange={(event) => updateManual("title", event.target.value)} placeholder="e.g. Physics revision set" required /></div>
                 <div className="field"><label htmlFor="manual-type">Question type</label><select id="manual-type" value={manual.type} onChange={(event) => updateManual("type", event.target.value)}><option value="mcq">Multiple choice</option><option value="text">Text answer</option><option value="numeric">Numeric answer</option></select></div>
                 <div className="field"><label htmlFor="manual-marks">Marks</label><input id="manual-marks" type="number" min="0.1" max="100" step="0.1" value={manual.marks} onChange={(event) => updateManual("marks", event.target.value)} /></div>
+                <div className="field"><label htmlFor="manual-topic">Topic</label><input id="manual-topic" value={manual.topic} onChange={(event) => updateManual("topic", event.target.value)} placeholder="e.g. Mechanics" required /></div>
                 <div className="field full"><label htmlFor="manual-question">Question</label><textarea id="manual-question" value={manual.question} onChange={(event) => updateManual("question", event.target.value)} placeholder="Write the question clearly" required /></div>
                 {manual.type === "mcq" ? <div className="field full"><span className="field-label">Options and correct answer</span>{manual.options.map((option, index) => <div className="option-editor" key={index}><span>{String.fromCharCode(65 + index)}</span><input value={option} onChange={(event) => updateOption(index, event.target.value)} placeholder={`Option ${String.fromCharCode(65 + index)}`} aria-label={`Option ${String.fromCharCode(65 + index)}`} /><label><input type="radio" name="correct-option" checked={manual.answer === String.fromCharCode(65 + index)} onChange={() => updateManual("answer", String.fromCharCode(65 + index))} /> Correct</label></div>)}</div> : <div className="field full"><label htmlFor="manual-answer">Correct answer</label><input id="manual-answer" value={manual.textAnswer} onChange={(event) => updateManual("textAnswer", event.target.value)} placeholder={manual.type === "numeric" ? "Enter the numeric answer" : "Enter the accepted answer"} required /></div>}
                 <div className="field"><label htmlFor="manual-negative">Negative marks</label><input id="manual-negative" type="number" min="0" max="100" step="0.1" value={manual.negativeMarks} onChange={(event) => updateManual("negativeMarks", event.target.value)} /></div>
@@ -92,7 +102,7 @@ export default function QuestionBank() {
           </section>
           <aside className="panel builder-sidebar"><div className="panel-head"><h3>Creation workflow</h3><span>01—03</span></div><div className="panel-body builder-steps"><div className="builder-step active"><span>01</span><div><strong>Add content</strong><p>Import JSON or write a question manually.</p></div></div><div className="builder-step"><span>02</span><div><strong>Validate</strong><p>The server checks answers and question structure.</p></div></div><div className="builder-step"><span>03</span><div><strong>Start an exam</strong><p>Configure timing and begin your attempt.</p></div></div></div></aside>
         </div>
-        <section className="panel collection-panel"><div className="panel-head"><h3>Your collections</h3><span>{home.collections.length} SAVED</span></div><div className="panel-body">{home.collections.length ? <div className="collection-list">{home.collections.map((collection) => <div className="collection-row" key={collection.id}><span className="activity-icon"><FolderOpen size={16} /></span><div><strong>{collection.title}</strong><p>{collection.count} {collection.count === 1 ? "question" : "questions"} · Private collection</p></div><Link className="button button-outline button-small" href={`/exams?collection=${collection.id}`}>Open <ArrowRight size={13} /></Link></div>)}</div> : <div className="empty-state compact-empty"><BookOpen size={25} /><h3>No collections yet</h3><p>Save your first JSON or manual question collection above.</p></div>}</div></section>
+        <section className="panel collection-panel"><div className="panel-head"><h3>Your collections</h3><span>{home.collections.length} SAVED</span></div><div className="panel-body">{home.collections.length ? <div className="collection-list">{home.collections.map((collection) => <div className="collection-row" key={collection.id}><span className="activity-icon"><FolderOpen size={16} /></span><div><strong>{collection.title}</strong><p>{collection.count} {collection.count === 1 ? "question" : "questions"} · {collection.published ? "Published" : "Private collection"}</p></div><Link className="button button-outline button-small" href={`/exams?collection=${collection.id}`}>Open <ArrowRight size={13} /></Link></div>)}</div> : <div className="empty-state compact-empty"><BookOpen size={25} /><h3>No collections yet</h3><p>Save your first JSON or manual question collection above.</p></div>}</div></section>
       </>}
     </AppShell>
   );

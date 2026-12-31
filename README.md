@@ -1,60 +1,167 @@
 # EKJAM
 
-A premium examination ecosystem built on the Examify repository. The frontend is Next.js; the backend is FastAPI with SQLAlchemy.
+EKJAM is a full-stack examination platform with a Next.js frontend, FastAPI/SQLAlchemy API, Neon-compatible PostgreSQL schema, role-based teacher/admin controls, live catalogs, competitions, analytics, and production deployment templates.
 
-## Run locally
+## Included system
+
+- Email/password registration and verification, login/logout, Google OAuth, and expiring password-reset links.
+- Secure HTTP-only sessions, session rotation/revocation, Argon2 password hashes, signed tokens, same-origin API proxying, and production security headers.
+- Student, teacher, admin, and super-admin roles with fail-closed authorization and an auditable super-admin bootstrap.
+- Validated MCQ, text, and numeric questions; private collections; public examinations; templates; scheduled competitions; registration; and server-side scoring.
+- Timed attempts with authoritative deadlines, autosave recovery, duplicate-submit protection, late-answer rejection, results, review, download, and sharing.
+- Anonymous aggregate leaderboards (all-time, weekly, monthly), topic accuracy, score trends, timing analytics, and examination history.
+- Academic profiles, avatars, field-level public-profile privacy, public aggregate profiles, and object-storage support.
+- Dark/light/system themes, scalable interface text, reduced motion, keyboard-accessible dialogs, and responsive navigation.
+- Admin user/profile/session/role/content/attempt/settings controls, paginated directories, audit logs, health checks, structured request logs, and maintenance mode.
+- Database-backed production rate limiting, proactive expiration sweeps, Alembic migrations, CI, and Render/Vercel configuration.
+
+## Local development
+
+Requirements: Python 3.13 and Node.js 22 (or a compatible Node 20+ release).
 
 ```bash
-# API
-cd backend
-python -m venv ../.venv
-../.venv/bin/pip install -r requirements.txt
-../.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
+# From the repository root
+python -m venv .venv
+.venv/bin/pip install -r backend/requirements-dev.txt
 
-# Frontend (in another terminal)
-cd frontend
-npm install
-npm run dev -- --hostname 0.0.0.0 --port 3000
+# Initialize or migrate the local SQLite schema
+cd backend
+DATABASE_URL=sqlite:///dev.db APP_ENV=development ../.venv/bin/alembic upgrade head
+DATABASE_URL=sqlite:///dev.db APP_ENV=development ../.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-The Next.js rewrite proxies `/api/*` to `API_URL` (defaults to `http://localhost:8000`), keeping the session cookie first-party. API docs: `http://localhost:8000/docs`.
+In another terminal:
 
-Run backend tests with `../.venv/bin/pytest` from `backend`, and a frontend production check with `npm run build` from `frontend`.
+```bash
+cd frontend
+npm ci
+API_URL=http://localhost:8000 npm run dev -- --hostname 0.0.0.0 --port 3000
+```
 
-## Implemented experience
+The Next.js rewrite proxies `/api/*` to the API, keeping the session cookie first-party. API docs are available at `http://localhost:8000/docs` in local development. Local verification and password-reset links are printed in the API terminal; production uses Brevo.
 
-- Cinematic EKJAM landing page with original architectural artwork, responsive navigation, editorial sections, examination/template previews, Arena, and final CTA.
-- Detailed registration and editable academic profiles: full name, class/year, institute, optional bio and unique username, plus an optional JPG/PNG/WebP avatar (center-cropped to 512 × 512, server limit 1 MB).
-- Registration, email verification, login/logout, password visibility, validation, password strength, and loading/error states.
-- Student overview with real collection/attempt metrics and score trends.
-- Examination explorer with search, sorting, grid/list views, pagination, details, and attempt configuration.
-- Question Bank with validated JSON import and manual MCQ/text/numeric question creation.
-- Examination runner with timer, question palette, flagging, autosave, keyboard navigation, confirmation, automatic submission, results, review, download, and share.
-- Performance history, public template previews, anonymous server-scored leaderboard, profile, settings, and legal pages.
-- Public aggregate `/api/stats`, current-user `/api/me`, current-user `/api/profile` (GET/PUT), and anonymous `/api/leaderboard` endpoints. Profiles are stored separately from `users`; existing accounts without a profile can complete them at `/profile/edit`.
-- Role-based staff access with `student`, `admin`, and `super_admin` roles and an `/admin` dashboard. Admins can edit user profiles, revoke sessions, moderate collections and attempts, and toggle registration; super admins can also assign roles. Verification status cannot be edited by admins. Privileged changes are recorded in the admin audit log. Roles use a separate `user_roles` table, so the existing `users` table is not altered; platform settings use `site_settings`.
-
-## Deliberate integration boundaries
-
-Template and competition cards are labelled **design previews**; they are not presented as live inventory, events, or rankings. Dashboard analytics use real API data and show an integration state when a metric is unavailable.
-
-The current backend does not yet implement Google OAuth, password reset, public examination inventory, advanced examination visibility/scheduling, teacher roles, topic-level analytics, or competition timestamps. Landing-page changes and advanced site settings are separate slices. Those areas should be connected to their respective APIs rather than filled with fabricated data.
-
-## Manual super-admin bootstrap
-
-Public registration always creates a student. After registering and verifying an account, an operator can promote that existing account manually:
+## Tests and checks
 
 ```bash
 cd backend
-# Set DATABASE_URL and SECRET_KEY for the intended database first.
+../.venv/bin/pytest -q
+DATABASE_URL=sqlite:////tmp/ekjam-migration.db APP_ENV=development ../.venv/bin/alembic upgrade head
+
+cd ../frontend
+npm run build
+npm audit --omit=dev
+```
+
+The backend suite includes authorization, scoring, timer, concurrency, account recovery, publishing, competition, analytics, privacy, pagination, OAuth configuration, and migration-safety regressions. The GitHub Actions workflow runs backend tests, a fresh migration, the frontend production build, and npm audit.
+
+## Roles and permissions
+
+| Role | Capabilities |
+|---|---|
+| `student` | Manage private collections/attempts, participate in published exams and competitions, view own analytics/profile. |
+| `teacher` | Everything a student can do, plus publish public exams/templates/competitions and use Teacher Studio. |
+| `admin` | Manage users, profiles, sessions, content, attempts, and platform settings; cannot assign roles. |
+| `super_admin` | All admin capabilities plus role assignment, including teacher/admin/super-admin, with final-super-admin protection. |
+
+Public registration always creates a student. Staff access requires a verified account. Role changes and privileged actions are written to `admin_audit`.
+
+## Production deployment: Neon + Render + Vercel
+
+No live deployment is performed by the local build. Use a staging environment first, then promote after the checks below.
+
+### 1. Neon database
+
+1. Create a Neon project and copy its pooled PostgreSQL connection string.
+2. Set `DATABASE_URL` to that string. Do not commit it.
+3. From `backend`, run the migration against the intended database:
+
+```bash
+export DATABASE_URL='your-neon-pooled-connection-string'
+export APP_ENV=production
+export SECRET_KEY='a-generated-32-byte-secret'
+export FRONTEND_URL='https://your-app.vercel.app'
+export API_PUBLIC_URL='https://your-api.onrender.com'
+../.venv/bin/alembic upgrade head
+```
+
+The migration is additive and preserves existing EKJAM rows. It creates missing tables and adds missing production columns with safe defaults. Production startup uses `EKJAM_SKIP_CREATE_ALL=1`; it does not silently create schema. Downgrade deliberately refuses populated databases before issuing destructive DDL; restore from a backup rather than downgrading live data.
+
+### 2. Render API
+
+Use the included `render.yaml` blueprint or create a Python web service with:
+
+- Root directory: `backend`
+- Build: `pip install -r requirements.txt`
+- Start: `alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port $PORT`
+- `APP_ENV=production`
+- `EKJAM_SKIP_CREATE_ALL=1`
+
+Copy every value needed from `backend/.env.example` into Render environment variables. At minimum set `DATABASE_URL`, `SECRET_KEY`, `FRONTEND_URL`, `API_PUBLIC_URL`, `BREVO_API_KEY`, and `SENDER_EMAIL`. Google OAuth and S3-compatible storage are optional until their providers are configured.
+
+### 3. Vercel frontend
+
+1. Import the repository into Vercel with root directory `frontend`.
+2. Set `API_URL` to the Render API origin, without a trailing slash.
+3. Deploy using `npm run build` (the included `frontend/vercel.json` supplies the Next.js settings).
+4. Set the Render `FRONTEND_URL` to the resulting Vercel HTTPS URL and redeploy the API if needed.
+
+The same-origin `/api` rewrite avoids cross-site cookie problems. Vercel receives HSTS; local Arena previews deliberately do not receive frame-blocking headers.
+
+### 4. Google OAuth
+
+In Google Cloud Console, create OAuth client credentials and configure:
+
+- Authorized redirect URI: `https://<vercel-url>/api/auth/google/callback`
+- Authorized JavaScript origin: `https://<vercel-url>`
+
+Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` on Render. The redirect must use the Vercel frontend origin: the Next.js `/api` rewrite then returns the session cookie on the frontend host. Do not use a callback hosted only on the Render API domain, because its host-only cookie would not reach Vercel. The API uses signed short-lived state and only accepts a verified Google email identity.
+
+### 5. Brevo email
+
+Verify the sender in Brevo, create an API key, and set `BREVO_API_KEY` and `SENDER_EMAIL`. Registration, verification, and password recovery use the same transactional email path. Delivery failures are explicit and retryable for registration; recovery responses remain non-enumerating.
+
+### 6. S3-compatible avatar storage
+
+For object storage, set `S3_BUCKET`, `S3_PUBLIC_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and optionally `S3_ENDPOINT_URL`/`S3_REGION`. The bucket/public CDN must serve the uploaded avatar keys. Images are signature-checked, size-limited, and stored under owner-specific keys. Local development retains the validated data-URL fallback.
+
+### 7. Bootstrap the first super admin
+
+Public registration cannot choose a role. Register and verify an account first, then inspect and promote that existing account manually:
+
+```bash
+cd backend
+export DATABASE_URL='your-neon-pooled-connection-string'
+export SECRET_KEY='the-same-secret-as-the-api'
+export APP_ENV=production
+export FRONTEND_URL='https://your-app.vercel.app'
+
+../.venv/bin/python bootstrap_super_admin.py --inspect-schema
 ../.venv/bin/python bootstrap_super_admin.py --email you@example.com --confirm
 ```
 
-The command requires an existing verified account and an explicit `--confirm`; it never creates a user or accepts a role from a web request. Before running against Neon, inspect the existing schema for any manually added `users.role` column. This slice does not use or alter that column; it stores roles in `user_roles` and audit events in `admin_audit`.
+Inspection prints table/column names only and never changes schema. Promotion requires an existing verified account and `--confirm`.
 
-## Deploy
+## Final staging checklist
 
-1. Create a Neon database and copy the pooled connection string.
-2. Deploy `backend` as a Render web service with `uvicorn main:app --host 0.0.0.0 --port $PORT` and the environment variables from `backend/.env.example`.
-3. Deploy `frontend` on Vercel with `API_URL=https://<service>.onrender.com` (no trailing slash).
-4. Set Render `FRONTEND_URL` to the Vercel URL and redeploy.
+1. Run `GET /api/health` and confirm the expected database/version.
+2. Register and verify a student through the real email link.
+3. Promote a verified account to teacher, publish a private/public exam, and start an attempt.
+4. Schedule a competition, register a second student, and verify deadline enforcement.
+5. Test Google sign-in and password reset in staging; confirm old sessions are revoked.
+6. Upload an avatar and confirm the object-storage URL loads.
+7. Check admin pagination, audit events, maintenance mode, and the final-super-admin safeguard.
+8. Run a Neon load/concurrency test and verify Brevo/Google/S3 delivery before public launch.
+
+## API overview
+
+- Accounts: `/api/register`, `/api/login`, `/api/logout`, `/api/me`, `/api/profile`
+- Recovery/OAuth: `/api/auth/google/start`, `/api/auth/google/callback`, `/api/auth/forgot-password`, `/api/auth/reset-password`
+- Content: `/api/collections`, `/api/collections/{id}`, `/api/exams`, `/api/templates`, `/api/competitions`
+- Attempts: `/api/attempts`, `/api/attempts/{id}`, `/api/attempts/{id}/answer`, `/api/attempts/{id}/submit`
+- Analytics/ranking: `/api/analytics`, `/api/leaderboard?period=all|weekly|monthly`, `/api/stats`
+- Teacher/admin: `/api/teacher/*`, `/api/admin/*`
+- Operations: `/api/health`, `/api/admin/health`
+
+## Audit artifacts
+
+`AUDIT_REPORT.md` preserves the original isolated audit findings. `AUDIT_PROGRESS.md` records implementation checkpoints. The current implementation is locally verified; live Neon, Brevo, Google, S3, Render, and Vercel behavior still requires the staging checks above.

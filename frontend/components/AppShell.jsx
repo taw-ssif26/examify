@@ -53,7 +53,7 @@ function AccessState({ message, retry }) {
 function PublicShell({ title, children }) {
   return (
     <div className="public-workspace">
-      <header className="public-workspace-nav"><Link href="/"><Brand compact /></Link><nav aria-label="Public workspace navigation"><Link href="/templates">Templates</Link><Link href="/leaderboard">Leaderboard</Link><Link href="/login">Log In</Link><Link className="button button-small button-outline" href="/register">Get Started</Link></nav></header>
+      <header className="public-workspace-nav"><Link href="/"><Brand compact /></Link><nav aria-label="Public workspace navigation"><Link href="/catalog">Exams</Link><Link href="/templates">Templates</Link><Link href="/leaderboard">Competitions</Link><Link href="/login">Log In</Link><Link className="button button-small button-outline" href="/register">Get Started</Link></nav></header>
       <main className="app-content public-content"><div className="public-workspace-label">{title} / EKJAM</div>{children}</main>
     </div>
   );
@@ -99,9 +99,11 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
   const displayName = profile?.full_name || user.email?.split("@")[0] || "EK";
   const initials = displayName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
   const avatar = profile?.avatar;
-  const isStaff = user.role === "admin" || user.role === "super_admin";
-  const roleLabel = user.role === "super_admin" ? "SUPER ADMIN" : user.role === "admin" ? "ADMIN" : "STUDENT";
-  const items = isStaff ? [...navItems, { label: "Admin", href: "/admin", icon: ShieldCheck }] : navItems;
+  const isAdmin = user.role === "admin" || user.role === "super_admin";
+  const isTeacher = user.role === "teacher";
+  const isStaff = isAdmin || isTeacher;
+  const roleLabel = user.role === "super_admin" ? "SUPER ADMIN" : user.role === "admin" ? "ADMIN" : user.role === "teacher" ? "TEACHER" : "STUDENT";
+  const items = isAdmin ? [...navItems, { label: "Admin", href: "/admin", icon: ShieldCheck }] : isTeacher ? [...navItems, { label: "Teacher studio", href: "/teacher", icon: ShieldCheck }] : navItems;
   const search = (event) => {
     event.preventDefault();
     if (query.trim()) router.push(`/exams?q=${encodeURIComponent(query.trim())}`);
@@ -115,11 +117,16 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
         <nav className="sidebar-nav" aria-label={isStaff ? "Workspace and admin navigation" : "Student navigation"}>
           {items.map((item) => {
             const Icon = item.icon;
+            const params = new URLSearchParams(searchString);
             const active = item.href === "/exams?view=mine"
-              ? pathname === "/exams" && new URLSearchParams(searchString).get("view") === "mine"
-              : item.href === "/leaderboard?view=rankings"
-                ? pathname === "/leaderboard" && new URLSearchParams(searchString).get("view") === "rankings"
-                : pathname === item.href;
+              ? pathname === "/exams" && params.get("view") === "mine"
+              : item.href === "/exams"
+                ? pathname === "/exams" && params.get("view") !== "mine"
+                : item.href === "/leaderboard?view=rankings"
+                  ? pathname === "/leaderboard" && params.get("view") === "rankings"
+                  : item.href === "/leaderboard"
+                    ? pathname === "/leaderboard" && params.get("view") !== "rankings"
+                    : pathname === item.href;
             return <Link key={item.label} href={item.href} className={active ? "active" : ""}><Icon size={16} strokeWidth={1.5} />{item.label}</Link>;
           })}
         </nav>
@@ -134,7 +141,7 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
           <div className="app-topbar-left"><h1>{title}</h1><span className={`badge ${user.role === "super_admin" ? "gold" : "emerald"}`}>{roleLabel}</span></div>
           <div className="app-topbar-right">
             <form className="topbar-search" onSubmit={search}><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search examinations" aria-label="Search examinations" /></form>
-            <Link className="avatar" href="/profile" aria-label="Open profile">{avatar ? <img src={avatar} alt="" /> : initials}</Link>
+            <Link className="avatar" href="/profile">{avatar ? <img src={avatar} alt="" /> : initials}<span className="sr-only">Open profile</span></Link>
           </div>
         </header>
         <main className="app-content">{children}</main>

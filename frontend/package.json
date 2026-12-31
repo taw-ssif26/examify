@@ -1,1 +1,1 @@
-{"name":"examify","private":true,"scripts":{"dev":"next dev","build":"next build","start":"next start"},"dependencies":{"framer-motion":"^15.1.0","lucide-react":"^1.98.0","next":"^15.5.9","react":"^19.1.4","react-dom":"^19.1.4"}}
+{"name":"examify","private":true,"scripts":{"dev":"next dev","build":"next build","start":"next start"},"dependencies":{"framer-motion":"^15.1.0","lucide-react":"^1.98.0","next":"^15.5.9","react":"^19.1.4","react-dom":"^19.1.4"},"overrides":{"postcss":"8.5.23"}}

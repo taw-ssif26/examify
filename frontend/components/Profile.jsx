@@ -49,6 +49,7 @@ export default function Profile() {
           <Link className="button button-outline" href="/profile/edit">Edit profile <ArrowRight size={14} /></Link>
         </section>
         {profile?.bio && <section className="profile-bio"><span>ABOUT</span><p>{profile.bio}</p></section>}
+        {profile?.username && <div className="integration-banner profile-public-link"><ShieldCheck size={18} /><div><strong>Your public profile is {profile.public_visible ? "enabled" : "disabled"}.</strong><p>Choose exactly which academic fields are shared. Email and private attempt details always stay private.</p></div><Link className="button button-small button-outline" href={`/profile/${profile.username}`}>View public page <ArrowRight size={13} /></Link></div>}
         <div className="metric-grid">
           <div className="metric-card"><div className="metric-label">EXAMINATIONS</div><div className="metric-value">{completed.length}</div><div className="metric-note">Completed attempts</div></div>
           <div className="metric-card"><div className="metric-label">COLLECTIONS</div><div className="metric-value">{home.collections.length}</div><div className="metric-note">Private question collections</div></div>
@@ -66,7 +67,7 @@ export default function Profile() {
           </div></section>
           <div className="dashboard-stack">
             <section className="panel"><div className="panel-head"><h3>Examination history</h3><span>PRIVATE BY DEFAULT</span></div><div className="panel-body activity-list">{attempts.length ? attempts.slice(0, 5).map((attempt) => <Link className="activity-row" href={`/exam/${attempt.id}`} key={attempt.id}><span className="activity-icon"><BookOpen size={15} /></span><div><strong>{attempt.title}</strong><span>{typeof attempt.score === "number" ? "Completed attempt" : "Attempt in progress"}</span></div><span>{typeof attempt.score === "number" ? `${attempt.score} pts` : "Resume"}</span></Link>) : <div className="empty-state compact-empty"><BookOpen size={25} /><h3>No examination history yet</h3><p>Your attempts will appear here after you begin practising.</p></div>}</div></section>
-            <section className="panel integration-panel"><div className="panel-head"><h3>Privacy</h3><ShieldCheck size={16} /></div><div className="panel-body"><ShieldCheck size={22} /><p>Your academic profile is visible only to you in the current API. Public visibility controls are not enabled.</p></div></section>
+            <section className="panel integration-panel"><div className="panel-head"><h3>Privacy</h3><ShieldCheck size={16} /></div><div className="panel-body"><ShieldCheck size={22} /><p>{profile?.public_visible ? "Your selected academic fields and aggregate results are available on your public profile." : "Your profile is private. You can opt in field by field from the profile editor."}</p><Link className="text-link" href="/profile/edit">Manage privacy controls <ArrowRight size={13} /></Link></div></section>
           </div>
         </div>
       </>}

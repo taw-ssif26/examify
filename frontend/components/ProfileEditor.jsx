@@ -9,7 +9,7 @@ import AvatarUploader from "@/components/AvatarUploader";
 import { LoadingBlock, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
-const emptyForm = { full_name: "", class_name: "", institute: "", bio: "", username: "", avatar: null };
+const emptyForm = { full_name: "", class_name: "", institute: "", bio: "", username: "", avatar: null, public_visible: false, show_institute: true, show_class: true, show_bio: true };
 
 export default function ProfileEditor() {
   const router = useRouter();
@@ -33,6 +33,10 @@ export default function ProfileEditor() {
         bio: profile.bio || "",
         username: profile.username || "",
         avatar: profile.avatar || null,
+        public_visible: profile.public_visible ?? false,
+        show_institute: profile.show_institute ?? true,
+        show_class: profile.show_class ?? true,
+        show_bio: profile.show_bio ?? true,
       } : emptyForm);
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -81,6 +85,7 @@ export default function ProfileEditor() {
           <div className="field full"><label htmlFor="edit-username">Username <span className="optional">optional</span></label><input id="edit-username" autoComplete="username" maxLength={30} value={form.username} onChange={(event) => update("username", event.target.value)} /><span className="field-hint">3–30 letters, numbers, or underscores. Must be unique.</span></div>
           <div className="field full"><label htmlFor="edit-bio">Bio <span className="optional">optional</span></label><textarea id="edit-bio" maxLength={1000} value={form.bio} onChange={(event) => update("bio", event.target.value)} placeholder="Tell others about your academic goals" /></div>
           <div className="field full"><span className="field-label">Profile picture <span className="optional">optional</span></span><AvatarUploader value={form.avatar} onChange={(value) => update("avatar", value)} /></div>
+          <div className="field full privacy-controls"><span className="field-label">Public profile privacy</span><label className="checkbox"><input type="checkbox" checked={form.public_visible} onChange={(event) => update("public_visible", event.target.checked)} /> Allow my public profile when the platform enables public profiles</label><label className="checkbox"><input type="checkbox" checked={form.show_bio} onChange={(event) => update("show_bio", event.target.checked)} /> Show my bio publicly</label><label className="checkbox"><input type="checkbox" checked={form.show_institute} onChange={(event) => update("show_institute", event.target.checked)} /> Show my institute publicly</label><label className="checkbox"><input type="checkbox" checked={form.show_class} onChange={(event) => update("show_class", event.target.checked)} /> Show my class/year publicly</label><p className="field-hint">Your email, password, answers, and private attempt details are never included in a public profile.</p></div>
           <div className="full"><StatusMessage>{error}</StatusMessage><div className="modal-actions"><Link className="button button-ghost" href="/profile">Cancel</Link><button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}<Save size={15} /></button></div></div>
         </form></div></section>
       </>}

@@ -15,7 +15,8 @@ export const metadata = {
 
 export default function Layout({ children }) {
   return (
-    <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable} ${plexMono.variable}`}>
+    <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable} ${plexMono.variable}`} suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: `try{const t=localStorage.getItem('ekjam-theme')||'dark';const f=localStorage.getItem('ekjam-font-scale')||'100';const r=localStorage.getItem('ekjam-reduce-motion');document.documentElement.dataset.theme=t;document.documentElement.dataset.fontScale=f;if(r===null?matchMedia('(prefers-reduced-motion: reduce)').matches:r==='true')document.documentElement.classList.add('reduce-motion')}catch(e){}` }} /></head>
       <body>{children}</body>
     </html>
   );

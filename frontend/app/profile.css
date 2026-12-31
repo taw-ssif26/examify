@@ -5,7 +5,7 @@
 .registration-panel h1 { font-size: 34px; }
 .auth-section-label { display: flex; align-items: center; gap: 10px; margin-top: 8px; color: var(--emerald-bright); font-family: var(--font-mono); font-size: 9px; letter-spacing: .13em; }
 .auth-section-label > span { width: 24px; height: 1px; background: var(--emerald); }
-.optional { color: #66766b; font-family: var(--font-body); font-size: 9px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.optional { color: var(--muted); font-family: var(--font-body); font-size: 9px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .registration-fields { gap: 14px; }
 .registration-fields textarea { min-height: 90px; }
 .avatar-uploader { display: flex; align-items: center; gap: 17px; padding: 14px; border: 1px solid var(--line); background: #0a100c; }
