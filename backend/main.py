@@ -74,11 +74,11 @@ def send_link(email, link):
         if LOCAL: print("VERIFY:", link, flush=True)
         return
     httpx.post("https://api.brevo.com/v3/smtp/email", headers={"api-key": key}, timeout=15, json={
-        "sender": {"email": os.environ["SENDER_EMAIL"], "name": "Examify"}, "to": [{"email": email}],
-        "subject": "Verify your Examify account",
+        "sender": {"email": os.environ["SENDER_EMAIL"], "name": "EKJAM"}, "to": [{"email": email}],
+        "subject": "Verify your EKJAM account",
         "textContent": f"Open this link and enter your password: {link}"}).raise_for_status()
 
-app = FastAPI(title="Examify")
+app = FastAPI(title="EKJAM")
 
 @app.post("/api/register")
 def register(c: Creds, bg: BackgroundTasks, s: Session = Depends(db)):
@@ -88,7 +88,7 @@ def register(c: Creds, bg: BackgroundTasks, s: Session = Depends(db)):
     if not u or not u.verified:
         u = u or User(email=email)
         u.password = ph.hash(c.password); s.add(u); s.commit()
-        bg.add_task(send_link, email, f"{FRONT}/?verify={sign({'uid': u.id, 'kind': 'verify'}, 3600)}")
+        bg.add_task(send_link, email, f"{FRONT}/login?verify={sign({'uid': u.id, 'kind': 'verify'}, 3600)}")
     return {"message": "Check your email for the verification link."}
 
 @app.post("/api/login")
@@ -146,6 +146,44 @@ def create(data: Import, u: User = Depends(me), s: Session = Depends(db)):
     col = Collection(owner=u.id, title=data.title, questions=[q.model_dump() for q in data.questions])
     s.add(col); s.commit()
     return {"id": col.id}
+
+@app.get("/api/leaderboard")
+def leaderboard(s: Session = Depends(db)):
+    """Anonymous rankings derived only from completed, server-scored attempts."""
+    attempts = s.scalars(select(Attempt)).all()
+    rows = {}
+    for attempt in attempts:
+        if not attempt.result:
+            continue
+        row = rows.setdefault(attempt.owner, {
+            "id": attempt.owner, "name": f"Student #{attempt.owner}",
+            "attempts": 0, "score": 0.0, "best": float("-inf"),
+        })
+        row["attempts"] += 1
+        row["score"] += float(attempt.result.get("score", 0))
+        row["best"] = max(row["best"], float(attempt.result.get("score", 0)))
+    ranked = sorted(rows.values(), key=lambda row: (-row["best"], -row["score"], row["id"]))[:50]
+    for row in ranked:
+        row["score"] = round(row["score"], 2)
+        row["best"] = round(row["best"], 2)
+    return {"students": ranked}
+
+@app.get("/api/me")
+def current_user(u: User = Depends(me)):
+    return {"email": u.email}
+
+@app.get("/api/stats")
+def stats(s: Session = Depends(db)):
+    """Aggregate platform counts without exposing user or examination content."""
+    collections = s.scalars(select(Collection)).all()
+    attempts = s.scalars(select(Attempt)).all()
+    students = s.scalars(select(User).where(User.verified == True)).all()  # noqa: E712
+    return {
+        "examinations": len(collections),
+        "questions": sum(len(c.questions or []) for c in collections),
+        "students": len(students),
+        "attempts": sum(a.result is not None for a in attempts),
+    }
 
 @app.get("/api/home")
 def home(u: User = Depends(me), s: Session = Depends(db)):
