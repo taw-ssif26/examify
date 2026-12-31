@@ -15,6 +15,7 @@
   --line-soft: rgba(191, 199, 193, 0.13);
   --danger: #e28b82;
   --font-heading: var(--font-space-grotesk), 'Helvetica Neue', sans-serif;
+  --font-display: var(--font-creepster), var(--font-space-grotesk), 'Helvetica Neue', sans-serif;
   --font-body: var(--font-inter), 'Helvetica Neue', Arial, sans-serif;
   --font-mono: var(--font-ibm-plex-mono), 'SFMono-Regular', Consolas, monospace;
   color-scheme: dark;
@@ -33,7 +34,7 @@ img { display: block; max-width: 100%; }
 :focus-visible { outline: 2px solid var(--emerald-bright); outline-offset: 4px; }
 
 h1, h2, h3, h4, p { margin-top: 0; }
-h1, h2, h3, h4 { font-family: var(--font-heading); font-weight: 500; }
+h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 400; }
 
 .landing-page { overflow: hidden; background: var(--obsidian); }
 .section-shell { width: min(1280px, calc(100% - 96px)); margin-inline: auto; }
@@ -41,7 +42,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); font-weight: 500; }
 .eyebrow { display: flex; align-items: center; gap: 12px; color: var(--emerald-bright); font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: .16em; line-height: 1.4; }
 .eyebrow > span { display: inline-block; width: 28px; height: 1px; background: var(--emerald); }
 .section-heading { max-width: 720px; }
-.section-heading h2 { margin: 22px 0 20px; font-size: clamp(38px, 4.4vw, 64px); letter-spacing: -.055em; line-height: 1.04; }
+.section-heading h2 { margin: 22px 0 20px; font-size: clamp(38px, 4.4vw, 64px); letter-spacing: -.02em; line-height: 1.04; }
 .section-heading h2 span, .section-heading h2 em { color: var(--muted); font-style: normal; }
 .section-heading p { max-width: 540px; margin-bottom: 0; color: var(--muted); font-size: 16px; line-height: 1.75; }
 
@@ -102,7 +103,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); font-weight: 500; }
 .hero-inner { position: relative; z-index: 2; width: min(1280px, calc(100% - 96px)); margin: 0 auto; padding: 136px 0 100px; }
 .hero-mark { margin-bottom: 34px; color: var(--emerald-bright); }
 .hero-eyebrow { margin-bottom: 24px; color: #a9c9b3; }
-.hero h1 { max-width: 950px; margin: 0; font-size: clamp(48px, 6.5vw, 94px); font-weight: 500; letter-spacing: -.075em; line-height: .99; }
+.hero h1 { max-width: 950px; margin: 0; font-size: clamp(48px, 6.5vw, 94px); font-weight: 400; letter-spacing: -.025em; line-height: 1.02; }
 .hero h1 em { color: #d5e1d8; font-style: normal; }
 .hero-copy { max-width: 530px; margin: 28px 0 0; color: #a6b3aa; font-size: 17px; line-height: 1.75; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
