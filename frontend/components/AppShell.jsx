@@ -94,7 +94,10 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
   if (accessError) return <AccessState message={accessError} retry={loadUser} />;
   if (loading || !user) return <main className="app-page"><LoadingBlock label="Opening your EKJAM workspace" /></main>;
 
-  const initials = user.email?.slice(0, 2).toUpperCase() || "EK";
+  const profile = user.profile;
+  const displayName = profile?.full_name || user.email?.split("@")[0] || "EK";
+  const initials = displayName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+  const avatar = profile?.avatar;
   const search = (event) => {
     event.preventDefault();
     if (query.trim()) router.push(`/exams?q=${encodeURIComponent(query.trim())}`);
@@ -127,7 +130,7 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
           <div className="app-topbar-left"><h1>{title}</h1><span className="badge emerald">STUDENT</span></div>
           <div className="app-topbar-right">
             <form className="topbar-search" onSubmit={search}><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search examinations" aria-label="Search examinations" /></form>
-            <Link className="avatar" href="/profile" aria-label="Open profile">{initials}</Link>
+            <Link className="avatar" href="/profile" aria-label="Open profile">{avatar ? <img src={avatar} alt="" /> : initials}</Link>
           </div>
         </header>
         <main className="app-content">{children}</main>

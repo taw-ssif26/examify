@@ -11,6 +11,20 @@ from fastapi.testclient import TestClient
 import main
 
 PASSWORD = "password123"
+AVATAR = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+
+def profile_data(**overrides):
+    data = {
+        "full_name": "Test Student",
+        "class_name": "HSC",
+        "institute": "Test Institute",
+        "bio": "Focused on academic mastery.",
+        "username": None,
+        "avatar": None,
+    }
+    data.update(overrides)
+    return data
 
 
 @pytest.fixture(autouse=True)
@@ -34,13 +48,17 @@ def link_sink(monkeypatch):
 def client_factory(link_sink):
     clients = []
 
-    def make_verified_client(email):
+    def make_verified_client(email, **profile_overrides):
         client = TestClient(main.app)
         clients.append(client)
-        credentials = {"email": email, "password": PASSWORD}
-        response = client.post("/api/register", json=credentials)
+        profile = profile_data(**profile_overrides)
+        if "username" not in profile_overrides:
+            profile["username"] = f"student_{len(clients)}"
+        registration = {"email": email, "password": PASSWORD, **profile}
+        response = client.post("/api/register", json=registration)
         assert response.status_code == 200, response.text
         token = parse_qs(urlparse(link_sink[email]).query)["verify"][0]
+        credentials = {"email": email, "password": PASSWORD}
         response = client.post("/api/login", json={**credentials, "token": token})
         assert response.status_code == 200, response.text
         return client
@@ -184,3 +202,74 @@ def test_attempt_and_collection_access_is_owner_only(client_factory, link_sink):
     assert response.status_code == 404
     assert other.get("/api/home").json() == {"collections": [], "attempts": []}
     assert owner.get(attempt_url).status_code == 200
+
+
+def test_detailed_profile_registration_and_edit(client_factory):
+    client = client_factory(
+        "profile@example.com",
+        full_name="Amina Rahman",
+        class_name="Class 12",
+        institute="Feni College",
+        bio="Preparing for university admission.",
+        username="amina_r",
+        avatar=AVATAR,
+    )
+    me = client.get("/api/me").json()
+    assert me["email"] == "profile@example.com"
+    assert me["profile"]["full_name"] == "Amina Rahman"
+    assert me["profile"]["class_name"] == "Class 12"
+    assert me["profile"]["institute"] == "Feni College"
+    assert me["profile"]["username"] == "amina_r"
+    assert me["profile"]["avatar"] == AVATAR
+    assert me["profile"]["created_at"]
+
+    updated = client.put("/api/profile", json=profile_data(
+        full_name="Amina R. Rahman",
+        class_name="HSC",
+        institute="Feni Science College",
+        bio="Updated academic profile.",
+        username="amina_updated",
+        avatar=None,
+    ))
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["profile"]["full_name"] == "Amina R. Rahman"
+    assert updated.json()["profile"]["institute"] == "Feni Science College"
+    assert updated.json()["profile"]["username"] == "amina_updated"
+    assert updated.json()["profile"]["avatar"] is None
+
+    invalid_avatar = client.put("/api/profile", json=profile_data(
+        username="amina_updated", avatar="data:image/svg+xml;base64,PHN2Zz4=",
+    ))
+    assert invalid_avatar.status_code == 422
+
+    other = client_factory("profile-other@example.com")
+    duplicate = other.put("/api/profile", json=profile_data(username="amina_updated"))
+    assert duplicate.status_code == 409
+
+
+def test_existing_user_can_create_missing_profile(client_factory):
+    client = client_factory("legacy@example.com")
+    with main.Session(main.engine) as session:
+        user = session.scalar(main.select(main.User).where(main.User.email == "legacy@example.com"))
+        session.delete(session.get(main.Profile, user.id))
+        session.commit()
+
+    assert client.get("/api/me").json()["profile"] is None
+    response = client.put("/api/profile", json=profile_data(
+        full_name="Legacy Student",
+        class_name="Class 11",
+        institute="Legacy Institute",
+        username="legacy_student",
+    ))
+    assert response.status_code == 200, response.text
+    assert response.json()["profile"]["full_name"] == "Legacy Student"
+    assert client.get("/api/profile").json()["profile"]["institute"] == "Legacy Institute"
+
+
+def test_registration_requires_academic_details(link_sink):
+    client = TestClient(main.app)
+    try:
+        response = client.post("/api/register", json={"email": "incomplete@example.com", "password": PASSWORD})
+        assert response.status_code == 422
+    finally:
+        client.close()

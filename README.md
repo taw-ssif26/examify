@@ -24,13 +24,14 @@ Run backend tests with `../.venv/bin/pytest` from `backend`, and a frontend prod
 ## Implemented experience
 
 - Cinematic EKJAM landing page with original architectural artwork, responsive navigation, editorial sections, examination/template previews, Arena, and final CTA.
+- Detailed registration and editable academic profiles: full name, class/year, institute, optional bio and unique username, plus an optional JPG/PNG/WebP avatar (center-cropped to 512 × 512, server limit 1 MB).
 - Registration, email verification, login/logout, password visibility, validation, password strength, and loading/error states.
 - Student overview with real collection/attempt metrics and score trends.
 - Examination explorer with search, sorting, grid/list views, pagination, details, and attempt configuration.
 - Question Bank with validated JSON import and manual MCQ/text/numeric question creation.
 - Examination runner with timer, question palette, flagging, autosave, keyboard navigation, confirmation, automatic submission, results, review, download, and share.
 - Performance history, public template previews, anonymous server-scored leaderboard, profile, settings, and legal pages.
-- Public aggregate `/api/stats`, current-user `/api/me`, and anonymous `/api/leaderboard` endpoints.
+- Public aggregate `/api/stats`, current-user `/api/me`, current-user `/api/profile` (GET/PUT), and anonymous `/api/leaderboard` endpoints. Profiles are stored separately from `users`; existing accounts without a profile can complete them at `/profile/edit`.
 
 ## Deliberate integration boundaries
 

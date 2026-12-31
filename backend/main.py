@@ -1,11 +1,12 @@
-import os, time, random, unicodedata
+import os, time, random, unicodedata, base64, binascii, re
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 import httpx, jwt
 from argon2 import PasswordHasher
 from fastapi import FastAPI, Depends, HTTPException, Request, Response, BackgroundTasks
 from pydantic import BaseModel, EmailStr, Field, model_validator
-from sqlalchemy import create_engine, select, JSON, ForeignKey
+from sqlalchemy import create_engine, select, JSON, ForeignKey, Text, DateTime
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, Session
 
 DB = os.getenv("DATABASE_URL", "sqlite:///dev.db").replace("postgresql://", "postgresql+psycopg://")
@@ -23,6 +24,18 @@ class User(Base):
     password: Mapped[str]
     verified: Mapped[bool] = mapped_column(default=False)
     session: Mapped[int] = mapped_column(default=0)
+class Profile(Base):
+    """Detailed academic identity, kept separate from the existing users table."""
+    __tablename__ = "profiles"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    full_name: Mapped[str] = mapped_column(nullable=False)
+    class_name: Mapped[str] = mapped_column(nullable=False)
+    institute: Mapped[str] = mapped_column(nullable=False)
+    bio: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    username: Mapped[str | None] = mapped_column(unique=True, nullable=True)
+    avatar: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
 class Collection(Base):
     __tablename__ = "collections"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -68,6 +81,92 @@ class Creds(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     token: str | None = None
 
+class ProfileInput(BaseModel):
+    full_name: str = Field(min_length=1, max_length=120)
+    class_name: str = Field(min_length=1, max_length=120)
+    institute: str = Field(min_length=1, max_length=200)
+    bio: str = Field(default="", max_length=1000)
+    username: str | None = Field(default=None, max_length=30)
+    avatar: str | None = Field(default=None, max_length=1_600_000)
+
+class Registration(ProfileInput):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    token: str | None = None
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,30}$")
+AVATAR_RE = re.compile(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$")
+AVATAR_MAX_BYTES = 1_000_000
+
+def validate_avatar(value):
+    if value is None or value == "":
+        return None
+    match = AVATAR_RE.fullmatch(value)
+    if not match:
+        raise HTTPException(422, "Avatar must be a base64 JPEG, PNG, or WebP data URL")
+    try:
+        raw = base64.b64decode(match.group(2), validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(422, "Avatar contains invalid base64 data")
+    if not raw or len(raw) > AVATAR_MAX_BYTES:
+        raise HTTPException(422, "Avatar must be smaller than 1 MB")
+    mime = match.group(1)
+    valid_signature = (
+        (mime == "image/jpeg" and raw.startswith(b"\xff\xd8\xff"))
+        or (mime == "image/png" and raw.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (mime == "image/webp" and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")
+    )
+    if not valid_signature:
+        raise HTTPException(422, "Avatar file signature does not match its type")
+    return value
+
+def clean_profile(data: ProfileInput):
+    values = data.model_dump(include={"full_name", "class_name", "institute", "bio", "username", "avatar"})
+    for key, label in (("full_name", "Full name"), ("class_name", "Class"), ("institute", "Institute")):
+        values[key] = values[key].strip()
+        if not values[key]:
+            raise HTTPException(422, f"{label} is required")
+    values["bio"] = values["bio"].strip()
+    username = (values["username"] or "").strip().lower()
+    if username and not USERNAME_RE.fullmatch(username):
+        raise HTTPException(422, "Username must be 3–30 letters, numbers, or underscores")
+    values["username"] = username or None
+    values["avatar"] = validate_avatar(values["avatar"])
+    return values
+
+def ensure_username_available(s: Session, username, user_id):
+    if username and s.scalar(select(Profile).where(Profile.username == username, Profile.user_id != user_id)):
+        raise HTTPException(409, "Username is already taken")
+
+def profile_view(profile):
+    if not profile:
+        return None
+    return {
+        "full_name": profile.full_name,
+        "class_name": profile.class_name,
+        "institute": profile.institute,
+        "bio": profile.bio or "",
+        "username": profile.username,
+        "avatar": profile.avatar,
+        "created_at": profile.created_at.isoformat() if profile.created_at else None,
+    }
+
+def profile_payload(u: User, s: Session):
+    return {"email": u.email, "profile": profile_view(s.get(Profile, u.id))}
+
+def save_profile(s: Session, u: User, data: ProfileInput):
+    values = clean_profile(data)
+    ensure_username_available(s, values["username"], u.id)
+    profile = s.get(Profile, u.id)
+    if profile is None:
+        profile = Profile(user_id=u.id, **values)
+        s.add(profile)
+    else:
+        for key, value in values.items():
+            setattr(profile, key, value)
+    s.commit()
+    return profile
+
 def send_link(email, link):
     key = os.getenv("BREVO_API_KEY")
     if not key:
@@ -81,13 +180,16 @@ def send_link(email, link):
 app = FastAPI(title="EKJAM")
 
 @app.post("/api/register")
-def register(c: Creds, bg: BackgroundTasks, s: Session = Depends(db)):
+def register(c: Registration, bg: BackgroundTasks, s: Session = Depends(db)):
     email = c.email.lower()
     limit("reg:" + email, 3); limit("reg:all", 50, 3600)
     u = s.scalar(select(User).where(User.email == email))
     if not u or not u.verified:
         u = u or User(email=email)
-        u.password = ph.hash(c.password); s.add(u); s.commit()
+        u.password = ph.hash(c.password)
+        s.add(u)
+        s.flush()
+        save_profile(s, u, c)
         bg.add_task(send_link, email, f"{FRONT}/login?verify={sign({'uid': u.id, 'kind': 'verify'}, 3600)}")
     return {"message": "Check your email for the verification link."}
 
@@ -169,8 +271,17 @@ def leaderboard(s: Session = Depends(db)):
     return {"students": ranked}
 
 @app.get("/api/me")
-def current_user(u: User = Depends(me)):
-    return {"email": u.email}
+def current_user(u: User = Depends(me), s: Session = Depends(db)):
+    return profile_payload(u, s)
+
+@app.get("/api/profile")
+def get_profile(u: User = Depends(me), s: Session = Depends(db)):
+    return profile_payload(u, s)
+
+@app.put("/api/profile")
+def update_profile(data: ProfileInput, u: User = Depends(me), s: Session = Depends(db)):
+    save_profile(s, u, data)
+    return profile_payload(u, s)
 
 @app.get("/api/stats")
 def stats(s: Session = Depends(db)):

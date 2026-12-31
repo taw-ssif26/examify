@@ -5,8 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import Brand from "@/components/Brand";
+import AvatarUploader from "@/components/AvatarUploader";
 import { StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
+
+const emptyProfile = { full_name: "", class_name: "", institute: "", bio: "", username: "", avatar: null };
 
 function passwordScore(password) {
   let score = 0;
@@ -22,6 +25,7 @@ export default function AuthScreen({ mode = "login" }) {
   const isRegister = mode === "register";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [profile, setProfile] = useState(emptyProfile);
   const [showPassword, setShowPassword] = useState(false);
   const [token, setToken] = useState("");
   const [loading, setLoading] = useState(false);
@@ -35,6 +39,8 @@ export default function AuthScreen({ mode = "login" }) {
     if (verify) setToken(verify);
   }, []);
 
+  const updateProfile = (key, value) => setProfile((previous) => ({ ...previous, [key]: value }));
+
   const submit = async (event) => {
     event.preventDefault();
     setMessage("");
@@ -45,7 +51,13 @@ export default function AuthScreen({ mode = "login" }) {
     setLoading(true);
     try {
       if (isRegister) {
-        const result = await api("register", { email, password });
+        const result = await api("register", {
+          email,
+          password,
+          ...profile,
+          username: profile.username.trim() || null,
+          avatar: profile.avatar || null,
+        });
         setRegistered(true);
         setMessageTone("success");
         setMessage(result.message || "Check your email for the verification link.");
@@ -64,15 +76,15 @@ export default function AuthScreen({ mode = "login" }) {
 
   const verifying = !!token && !isRegister;
   return (
-    <main className="auth-page">
+    <main className={`auth-page ${isRegister ? "register-page" : ""}`}>
       <img className="auth-background" src="/images/emerald-corridor.jpg" alt="" />
       <div className="auth-shade" />
       <Link className="auth-back" href="/"><ArrowLeft size={15} /> Back to EKJAM</Link>
-      <section className="auth-panel">
+      <section className={`auth-panel ${isRegister ? "registration-panel" : ""}`}>
         <Link href="/" aria-label="EKJAM home"><Brand /></Link>
         <div className="eyebrow"><span />{verifying ? "ACCOUNT VERIFICATION" : isRegister ? "CREATE YOUR ACCOUNT" : "WELCOME BACK"}</div>
         <h1>{verifying ? "Verify & sign in." : isRegister ? "Begin your journey." : "Enter your workspace."}</h1>
-        <p>{verifying ? "Enter the password you registered with to activate your EKJAM account." : isRegister ? "A disciplined approach to examination starts here." : "Your next chapter of academic mastery awaits."}</p>
+        <p>{verifying ? "Enter the password you registered with to activate your EKJAM account." : isRegister ? "Tell us about your academic identity, then secure your account." : "Your next chapter of academic mastery awaits."}</p>
         {registered ? (
           <div className="auth-success">
             <StatusMessage tone="success">{message}</StatusMessage>
@@ -93,6 +105,17 @@ export default function AuthScreen({ mode = "login" }) {
               </div>
               {isRegister && password && <><div className="password-strength" aria-label={`Password strength ${score} of 4`}>{[1, 2, 3, 4].map((level) => <i key={level} className={score >= level ? "filled" : ""} />)}</div><span className="password-strength-label">{score <= 1 ? "Keep going — use a longer, unique password" : score <= 2 ? "Getting stronger" : score === 3 ? "Strong password" : "Excellent password"}</span></>}
             </div>
+            {isRegister && <>
+              <div className="auth-section-label"><span />ACADEMIC PROFILE</div>
+              <div className="form-grid registration-fields">
+                <div className="field full"><label htmlFor="full-name">Full name</label><input id="full-name" autoComplete="name" maxLength={120} placeholder="Your full name" value={profile.full_name} onChange={(event) => updateProfile("full_name", event.target.value)} required /></div>
+                <div className="field"><label htmlFor="class-name">Class / year</label><input id="class-name" maxLength={120} placeholder="e.g. HSC, Class 12" value={profile.class_name} onChange={(event) => updateProfile("class_name", event.target.value)} required /></div>
+                <div className="field"><label htmlFor="institute">Institute</label><input id="institute" autoComplete="organization" maxLength={200} placeholder="School or university" value={profile.institute} onChange={(event) => updateProfile("institute", event.target.value)} required /></div>
+                <div className="field full"><label htmlFor="username">Username <span className="optional">optional</span></label><input id="username" autoComplete="username" maxLength={30} placeholder="e.g. amina_r" value={profile.username} onChange={(event) => updateProfile("username", event.target.value)} /><span className="field-hint">3–30 letters, numbers, or underscores. Must be unique.</span></div>
+                <div className="field full"><label htmlFor="bio">Bio <span className="optional">optional</span></label><textarea id="bio" maxLength={1000} placeholder="A short note about your academic goals" value={profile.bio} onChange={(event) => updateProfile("bio", event.target.value)} /></div>
+                <div className="field full"><span className="field-label">Profile picture <span className="optional">optional</span></span><AvatarUploader value={profile.avatar} onChange={(value) => updateProfile("avatar", value)} /></div>
+              </div>
+            </>}
             <StatusMessage>{message}</StatusMessage>
             <button className="button button-primary" type="submit" disabled={loading}>{loading ? <><span className="button-spinner" /> Please wait</> : <>{verifying ? "Verify & sign in" : isRegister ? "Create account" : "Sign in to EKJAM"}<ArrowRight size={16} /></>}</button>
           </form>
