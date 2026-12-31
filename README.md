@@ -32,13 +32,13 @@ Run backend tests with `../.venv/bin/pytest` from `backend`, and a frontend prod
 - Examination runner with timer, question palette, flagging, autosave, keyboard navigation, confirmation, automatic submission, results, review, download, and share.
 - Performance history, public template previews, anonymous server-scored leaderboard, profile, settings, and legal pages.
 - Public aggregate `/api/stats`, current-user `/api/me`, current-user `/api/profile` (GET/PUT), and anonymous `/api/leaderboard` endpoints. Profiles are stored separately from `users`; existing accounts without a profile can complete them at `/profile/edit`.
-- Role-based staff access with `student`, `admin`, and `super_admin` roles and an `/admin` dashboard. Admins can inspect users and attempts and edit/delete all collections; super admins can also assign roles. Privileged changes are recorded in the admin audit log. Roles use a separate `user_roles` table, so the existing `users` table is not altered.
+- Role-based staff access with `student`, `admin`, and `super_admin` roles and an `/admin` dashboard. Admins can edit user profiles, revoke sessions, moderate collections and attempts, and toggle registration; super admins can also assign roles. Verification status cannot be edited by admins. Privileged changes are recorded in the admin audit log. Roles use a separate `user_roles` table, so the existing `users` table is not altered; platform settings use `site_settings`.
 
 ## Deliberate integration boundaries
 
 Template and competition cards are labelled **design previews**; they are not presented as live inventory, events, or rankings. Dashboard analytics use real API data and show an integration state when a metric is unavailable.
 
-The current backend does not yet implement Google OAuth, password reset, public examination inventory, advanced examination visibility/scheduling, teacher roles, topic-level analytics, or competition timestamps. Site-settings editing and landing-page changes are separate slices. Those areas should be connected to their respective APIs rather than filled with fabricated data.
+The current backend does not yet implement Google OAuth, password reset, public examination inventory, advanced examination visibility/scheduling, teacher roles, topic-level analytics, or competition timestamps. Landing-page changes and advanced site settings are separate slices. Those areas should be connected to their respective APIs rather than filled with fabricated data.
 
 ## Manual super-admin bootstrap
 

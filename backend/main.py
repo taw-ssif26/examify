@@ -44,6 +44,12 @@ class AdminAudit(Base):
     details: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
+class SiteSettings(Base):
+    __tablename__ = "site_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    registration_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
 class Profile(Base):
     """Detailed academic identity, kept separate from the existing users table."""
     __tablename__ = "profiles"
@@ -137,6 +143,9 @@ class Registration(ProfileInput):
 class RoleUpdate(BaseModel):
     role: Literal["student", "admin", "super_admin"]
 
+class SettingsUpdate(BaseModel):
+    registration_enabled: bool
+
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,30}$")
 AVATAR_RE = re.compile(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$")
 AVATAR_MAX_BYTES = 1_000_000
@@ -227,6 +236,10 @@ def register(c: Registration, bg: BackgroundTasks, s: Session = Depends(db)):
     email = c.email.lower()
     limit("reg:" + email, 3); limit("reg:all", 50, 3600)
     u = s.scalar(select(User).where(User.email == email))
+    settings = s.get(SiteSettings, 1)
+    # Closing registration does not block an existing unverified user from resending verification.
+    if settings and not settings.registration_enabled and (not u or u.verified):
+        raise HTTPException(503, "Registration is currently disabled")
     if not u or not u.verified:
         u = u or User(email=email)
         u.password = ph.hash(c.password)
@@ -385,6 +398,35 @@ def admin_users(u: User = Depends(require_admin), s: Session = Depends(db)):
     users = s.scalars(select(User).order_by(User.id)).all()
     return {"users": [admin_user_view(user, s) for user in users]}
 
+@app.get("/api/admin/users/{user_id}/profile")
+def admin_user_profile(user_id: int, u: User = Depends(require_admin), s: Session = Depends(db)):
+    target = s.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    return {"user": admin_user_view(target, s), "profile": profile_view(s.get(Profile, target.id))}
+
+@app.put("/api/admin/users/{user_id}/profile")
+def admin_update_user_profile(user_id: int, data: ProfileInput, u: User = Depends(require_admin), s: Session = Depends(db)):
+    target = s.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    write_audit(s, u, "user.profile_updated", "user", target.id,
+                {"full_name": data.full_name.strip(), "class_name": data.class_name.strip(), "institute": data.institute.strip()})
+    profile = save_profile(s, target, data)
+    return {"user": admin_user_view(target, s), "profile": profile_view(profile)}
+
+@app.post("/api/admin/users/{user_id}/session")
+def admin_revoke_user_session(user_id: int, u: User = Depends(require_admin), s: Session = Depends(db)):
+    target = s.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target.id == u.id:
+        raise HTTPException(409, "Use Sign out for your own session")
+    target.session += 1
+    write_audit(s, u, "user.session_revoked", "user", target.id, {})
+    s.commit()
+    return {}
+
 @app.patch("/api/admin/users/{user_id}/role")
 def change_user_role(user_id: int, data: RoleUpdate, u: User = Depends(require_super_admin), s: Session = Depends(db)):
     target = s.get(User, user_id)
@@ -459,6 +501,37 @@ def admin_attempts(u: User = Depends(require_admin), s: Session = Depends(db)):
             "score": attempt.result.get("score") if attempt.result else None,
         })
     return {"attempts": rows}
+
+@app.delete("/api/admin/attempts/{attempt_id}")
+def admin_delete_attempt(attempt_id: int, u: User = Depends(require_admin), s: Session = Depends(db)):
+    attempt = s.get(Attempt, attempt_id)
+    if not attempt:
+        raise HTTPException(404, "Attempt not found")
+    write_audit(s, u, "attempt.deleted", "attempt", attempt.id,
+                {"title": attempt.title, "owner_id": attempt.owner})
+    s.delete(attempt)
+    s.commit()
+    return {}
+
+@app.get("/api/admin/settings")
+def admin_settings(u: User = Depends(require_admin), s: Session = Depends(db)):
+    settings = s.get(SiteSettings, 1)
+    return {"registration_enabled": settings.registration_enabled if settings else True}
+
+@app.put("/api/admin/settings")
+def admin_update_settings(data: SettingsUpdate, u: User = Depends(require_admin), s: Session = Depends(db)):
+    settings = s.get(SiteSettings, 1)
+    previous = settings.registration_enabled if settings else True
+    if settings is None:
+        settings = SiteSettings(id=1, registration_enabled=data.registration_enabled)
+        s.add(settings)
+    else:
+        settings.registration_enabled = data.registration_enabled
+        settings.updated_at = datetime.now(timezone.utc)
+    write_audit(s, u, "settings.updated", "settings", "platform",
+                {"registration_enabled": {"from": previous, "to": data.registration_enabled}})
+    s.commit()
+    return {"registration_enabled": settings.registration_enabled}
 
 @app.get("/api/admin/audit")
 def admin_audit(u: User = Depends(require_admin), s: Session = Depends(db)):

@@ -6,6 +6,8 @@
 .admin-tabs button:hover { color: var(--ivory); }
 .admin-tabs button.active { border-bottom-color: var(--emerald-bright); color: var(--emerald-bright); }
 .admin-panel { margin-bottom: 22px; }
+.admin-users-table { min-width: 900px; }
+.admin-permission-note { margin-top: 16px; }
 .admin-table-wrap { overflow-x: auto; }
 .admin-table { width: 100%; min-width: 680px; border-collapse: collapse; }
 .admin-table th { padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-family: var(--font-mono); font-size: 9px; font-weight: 500; letter-spacing: .08em; text-align: left; text-transform: uppercase; }

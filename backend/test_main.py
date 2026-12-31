@@ -359,6 +359,67 @@ def test_missing_role_row_fails_closed_to_student(client_factory):
     assert client.get("/api/admin/overview").status_code == 403
 
 
+def test_admin_can_manage_profiles_sessions_and_attempts(client_factory):
+    admin_client = client_factory("manager@example.com")
+    student_client = client_factory("managed-student@example.com")
+    admin_id = set_role("manager@example.com", "admin")
+    student_id = set_role("managed-student@example.com", "student")
+
+    updated = admin_client.put(f"/api/admin/users/{student_id}/profile", json=profile_data(
+        full_name="Managed Student",
+        class_name="HSC",
+        institute="Managed Institute",
+        bio="Managed by an administrator.",
+        username="managed_student",
+    ))
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["profile"]["full_name"] == "Managed Student"
+    assert student_client.get("/api/me").json()["profile"]["institute"] == "Managed Institute"
+
+    collection_id = make_collection(student_client, "Attempt moderation", [mcq()])
+    attempt = start_attempt(student_client, collection_id)
+    attempt_id = attempt["id"]
+    assert admin_client.delete(f"/api/admin/attempts/{attempt_id}").status_code == 200
+    assert student_client.get(f"/api/attempts/{attempt_id}").status_code == 404
+
+    assert admin_client.post(f"/api/admin/users/{admin_id}/session").status_code == 409
+    assert admin_client.post(f"/api/admin/users/{student_id}/session").status_code == 200
+    assert student_client.get("/api/home").status_code == 401
+
+    actions = {entry["action"] for entry in admin_client.get("/api/admin/audit").json()["audit"]}
+    assert {"user.profile_updated", "attempt.deleted", "user.session_revoked"} <= actions
+
+
+def test_admin_can_toggle_registration_and_preserve_verification_resend(client_factory):
+    admin_client = client_factory("settings-admin@example.com")
+    set_role("settings-admin@example.com", "admin")
+    assert admin_client.get("/api/admin/settings").json()["registration_enabled"] is True
+
+    resend_client = TestClient(main.app)
+    blocked_client = TestClient(main.app)
+    enabled_client = TestClient(main.app)
+    try:
+        resend_payload = {"email": "resend@example.com", "password": PASSWORD, **profile_data(username="resend_user")}
+        assert resend_client.post("/api/register", json=resend_payload).status_code == 200
+        assert admin_client.put("/api/admin/settings", json={"registration_enabled": False}).status_code == 200
+        # Existing unverified accounts can still request their verification link.
+        assert resend_client.post("/api/register", json=resend_payload).status_code == 200
+
+        blocked_payload = {"email": "blocked@example.com", "password": PASSWORD, **profile_data(username="blocked_user")}
+        assert blocked_client.post("/api/register", json=blocked_payload).status_code == 503
+
+        assert admin_client.put("/api/admin/settings", json={"registration_enabled": True}).status_code == 200
+        enabled_payload = {"email": "enabled@example.com", "password": PASSWORD, **profile_data(username="enabled_user")}
+        assert enabled_client.post("/api/register", json=enabled_payload).status_code == 200
+    finally:
+        resend_client.close()
+        blocked_client.close()
+        enabled_client.close()
+
+    actions = {entry["action"] for entry in admin_client.get("/api/admin/audit").json()["audit"]}
+    assert "settings.updated" in actions
+
+
 def test_registration_requires_academic_details(link_sink):
     client = TestClient(main.app)
     try:
