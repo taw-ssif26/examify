@@ -277,7 +277,7 @@ export default function ExamRunner({ id }) {
 
   const downloadSummary = () => {
     if (!attempt?.result) return;
-    const lines = [`EXAMIFY — ${attempt.title}`, `Score: ${attempt.result.score} / ${attempt.result.max}`, `Duration: ${formatDuration(attempt.duration_seconds)}`, "", ...attempt.questions.map((question, index) => `Q${index + 1}: ${question.question}${question.reference ? `\nReference: ${question.reference}` : ""}\nStatus: ${attempt.result.rows[index]?.status}\nYour answer: ${answerText(question, attempt.answers?.[index])}\nCorrect answer: ${correctAnswer(question)}`)];
+    const lines = [`EKJAM — ${attempt.title}`, `Score: ${attempt.result.score} / ${attempt.result.max}`, `Duration: ${formatDuration(attempt.duration_seconds)}`, "", ...attempt.questions.map((question, index) => `Q${index + 1}: ${question.question}${question.reference ? `\nReference: ${question.reference}` : ""}\nStatus: ${attempt.result.rows[index]?.status}\nYour answer: ${answerText(question, attempt.answers?.[index])}\nCorrect answer: ${correctAnswer(question)}`)];
     const url = URL.createObjectURL(new Blob([lines.join("\n\n")], { type: "text/plain" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -288,9 +288,9 @@ export default function ExamRunner({ id }) {
 
   const shareSummary = async () => {
     if (!attempt?.result) return;
-    const text = `EXAMIFY — ${attempt.title}: ${attempt.result.score} / ${attempt.result.max}`;
+    const text = `EKJAM — ${attempt.title}: ${attempt.result.score} / ${attempt.result.max}`;
     try {
-      if (navigator.share) await navigator.share({ title: "My Examify result", text });
+      if (navigator.share) await navigator.share({ title: "My EKJAM result", text });
       else await navigator.clipboard.writeText(text);
       setSaveMessage("Result summary copied to your clipboard.");
     } catch { setSaveMessage("Sharing is unavailable in this browser."); }
@@ -324,7 +324,7 @@ export default function ExamRunner({ id }) {
   const palette = <aside className="question-palette"><h3>QUESTION PALETTE</h3><div className="palette-grid">{questions.map((_, index) => <button type="button" key={index} disabled={sequential} className={`${attempt.answers?.[index] ? "answered" : ""} ${currentIndex === index ? "current" : ""} ${flagged.has(index) ? "flagged" : ""} ${(attempt.submitted || []).includes(index) ? "submitted" : ""}`} onClick={() => { if (!sequential) { setCurrent(index); if (allView) document.getElementById(`question-${index + 1}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); } }} aria-current={currentIndex === index ? "step" : undefined} aria-label={`Question ${index + 1}${attempt.answers?.[index] ? ", answered" : ""}${flagged.has(index) ? ", flagged" : ""}`}>{index + 1}{flagged.has(index) && <span className="palette-flag" aria-hidden="true" />}</button>)}</div><div className="palette-legend"><span><i className="answered" /> Answered</span><span><i /> Unanswered</span><span><i className="flagged" /> Flagged</span></div><button className="button button-primary submit-button" type="button" onClick={() => setSubmitOpen(true)}>Submit examination</button><p className="field-hint palette-note">{sequential ? "Submit each question to unlock the next one." : oneAndAll ? "Both views share answers and question checks. Submit the whole exam once at the end." : "You can review and change answers before submission unless locked."}</p></aside>;
 
   return <main className="exam-runner">
-    <header className="exam-runner-header"><div className="exam-runner-title"><Link href="/dashboard" aria-label="Examify dashboard"><Brand compact /></Link><div><h1>{attempt.title}</h1><p>{attempt.result ? "COMPLETED ATTEMPT" : `${answered} OF ${questions.length} ANSWERED · ${modeLabel}`}</p></div></div>{!attempt.result && <div className="exam-header-actions">{left != null && <span className={`timer-box ${left < 60 ? "timer-low" : ""}`} role="timer" aria-live="off" aria-label={`Time remaining ${formatTime(left)}`}><Timer size={16} />{formatTime(left)}</span>}<button className="button button-ghost button-small" type="button" onClick={() => setSubmitOpen(true)}>Submit</button></div>}</header>
+    <header className="exam-runner-header"><div className="exam-runner-title"><Link href="/dashboard" aria-label="EKJAM dashboard"><Brand compact /></Link><div><h1>{attempt.title}</h1><p>{attempt.result ? "COMPLETED ATTEMPT" : `${answered} OF ${questions.length} ANSWERED · ${modeLabel}`}</p></div></div>{!attempt.result && <div className="exam-header-actions">{left != null && <span className={`timer-box ${left < 60 ? "timer-low" : ""}`} role="timer" aria-live="off" aria-label={`Time remaining ${formatTime(left)}`}><Timer size={16} />{formatTime(left)}</span>}<button className="button button-ghost button-small" type="button" onClick={() => setSubmitOpen(true)}>Submit</button></div>}</header>
     {attempt.result ? <div className="exam-runner-layout result-layout"><ResultView attempt={attempt} onDownload={downloadSummary} onShare={shareSummary} error={error} /></div> : <div className={`exam-runner-layout ${allView ? "batch-layout" : ""} ${oneAndAll ? "one-and-all-layout" : ""}`}>
       <section className="question-area">
         {oneAndAll && <div className="exam-view-switch"><div className="exam-view-tabs" role="tablist" aria-label="One and all examination views"><button type="button" role="tab" aria-selected={examView === "single"} className={examView === "single" ? "active" : ""} onClick={() => setExamView("single")}>Question by question</button><button type="button" role="tab" aria-selected={examView === "all"} className={examView === "all" ? "active" : ""} onClick={() => setExamView("all")}>All questions</button></div><p className="field-hint exam-view-hint">Both views are editable and share answers and question checks. Switching views does not change this fixed exam layout.</p></div>}

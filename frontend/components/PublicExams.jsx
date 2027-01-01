@@ -42,7 +42,7 @@ export default function PublicExams() {
   };
 
   return <section className="panel public-catalog" aria-labelledby="public-exams-heading">
-    <div className="panel-head"><div><h3 id="public-exams-heading">Discover public examinations</h3><p className="field-hint">Real published collections from the EXAMIFY catalog.</p></div><BookOpen size={17} /></div>
+    <div className="panel-head"><div><h3 id="public-exams-heading">Discover public examinations</h3><p className="field-hint">Real published collections from the EKJAM catalog.</p></div><BookOpen size={17} /></div>
     <div className="panel-body">
       <form className="filter-bar" onSubmit={(event) => { event.preventDefault(); setPage(1); load(); }}>
         <div className="input search-input"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search public examinations" aria-label="Search public examinations" /></div>
@@ -57,7 +57,7 @@ export default function PublicExams() {
       <Pagination page={page} pages={pagination?.pages || 1} total={pagination?.total} onPage={setPage} label="Public examinations pagination" />
     </div>
     <Modal open={!!selected} onClose={() => setSelected(null)} title={selected?.title || "Examination details"}>
-      {selected && <div className="exam-details"><div className="detail-badges"><span className="badge success">PUBLIC EXAMINATION</span><span className="badge">{selected.count} QUESTIONS</span></div><p><MathText text={selected.description || "A server-scored examination from the EXAMIFY public catalog."} /></p><div className="detail-list"><div><span>Subject</span><strong>{selected.subject}</strong></div><div><span>Created by</span><strong>{selected.owner_name}</strong></div><div><span>Difficulty</span><strong>{selected.difficulty}</strong></div><div><span>Timing</span><strong>{selected.duration_minutes ? `${selected.duration_minutes} minutes` : "Choose when you start"}</strong></div></div><StatusMessage>{error}</StatusMessage><div className="modal-actions"><button className="button button-ghost" type="button" onClick={() => setSelected(null)}>Cancel</button><button className="button button-primary" type="button" onClick={start} disabled={starting}>{starting ? "Starting…" : "Start examination"}<ArrowRight size={15} /></button></div></div>}
+      {selected && <div className="exam-details"><div className="detail-badges"><span className="badge success">PUBLIC EXAMINATION</span><span className="badge">{selected.count} QUESTIONS</span></div><p><MathText text={selected.description || "A server-scored examination from the EKJAM public catalog."} /></p><div className="detail-list"><div><span>Subject</span><strong>{selected.subject}</strong></div><div><span>Created by</span><strong>{selected.owner_name}</strong></div><div><span>Difficulty</span><strong>{selected.difficulty}</strong></div><div><span>Timing</span><strong>{selected.duration_minutes ? `${selected.duration_minutes} minutes` : "Choose when you start"}</strong></div></div><StatusMessage>{error}</StatusMessage><div className="modal-actions"><button className="button button-ghost" type="button" onClick={() => setSelected(null)}>Cancel</button><button className="button button-primary" type="button" onClick={start} disabled={starting}>{starting ? "Starting…" : "Start examination"}<ArrowRight size={15} /></button></div></div>}
     </Modal>
   </section>;
 }

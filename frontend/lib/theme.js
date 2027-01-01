@@ -8,12 +8,12 @@ function validTheme(value) {
 }
 
 export function storedTheme() {
-  if (typeof window === "undefined") return "system";
+  if (typeof window === "undefined") return "dark";
   const current = validTheme(window.localStorage.getItem(THEME_STORAGE_KEY));
   if (current) return current;
   const legacy = window.localStorage.getItem(LEGACY_THEME_KEY);
-  // The retired seasonal preference is represented by the dark theme.
-  return validTheme(legacy) || (legacy === "newyear" ? "dark" : "system");
+  // The doom theme is the default; the retired seasonal preference maps to dark.
+  return validTheme(legacy) || "dark";
 }
 
 export function resolveTheme(preference = "system", systemTheme) {

@@ -105,7 +105,7 @@ export default function Navigation({ variant = "public", user = null, items = nu
 
   if (!isApp) return <header className={`public-header ${variant}-header`}>
     <div className="public-header-inner">
-      <Link className="public-brand" href={home} aria-label="Examify home"><Brand /></Link>
+      <Link className="public-brand" href={home} aria-label="EKJAM home"><Brand /></Link>
       <div className="public-desktop-nav">{navLinks()}</div>
       <div className="public-header-actions">
         <ThemeToggle />
@@ -128,7 +128,7 @@ export default function Navigation({ variant = "public", user = null, items = nu
       {navLinks()}
       <div className="navigation-edition"><span />PREPARATION, PRECISELY</div>
       <div className="navigation-footer sidebar-bottom">
-        {user && <><div className="navigation-user"><strong>{user.profile?.full_name || user.email?.split("@")[0] || "Examify student"}</strong><small>{user.email}</small></div><ThemeToggle /><Link href="/profile" onClick={close}><UserRound size={15} />Profile</Link><Link href="/settings" onClick={close}><Settings size={15} />Settings</Link><button className="sidebar-signout" type="button" onClick={() => { close(); onSignOut?.(); }}><LogOut size={15} />Sign out</button></>}
+        {user && <><div className="navigation-user"><strong>{user.profile?.full_name || user.email?.split("@")[0] || "EKJAM student"}</strong><small>{user.email}</small></div><ThemeToggle /><Link href="/profile" onClick={close}><UserRound size={15} />Profile</Link><Link href="/settings" onClick={close}><Settings size={15} />Settings</Link><button className="sidebar-signout" type="button" onClick={() => { close(); onSignOut?.(); }}><LogOut size={15} />Sign out</button></>}
       </div>
     </aside>
     <button ref={toggleRef} className="navigation-mobile-toggle" type="button" onClick={() => setOpen(true)} aria-label="Open navigation" aria-expanded={open} aria-controls="primary-navigation"><Menu size={20} /></button>

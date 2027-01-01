@@ -53,7 +53,7 @@ export function Modal({ open, onClose, title, children, className = "" }) {
   if (!open) return null;
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <section ref={dialogRef} tabIndex={-1} className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="modal-topline"><span className="modal-kicker">EXAMIFY / DETAIL</span><button className="icon-button" type="button" onClick={onClose} aria-label="Close dialog"><X size={18} /></button></div>
+      <div className="modal-topline"><span className="modal-kicker">EKJAM / DETAIL</span><button className="icon-button" type="button" onClick={onClose} aria-label="Close dialog"><X size={18} /></button></div>
       <h2>{title}</h2>{children}
     </section>
   </div>;
@@ -86,4 +86,16 @@ export function DataSkeleton({ variant = "cards", count = 6, label = "Loading da
   const items = Array.from({ length: Math.max(1, Math.min(12, Number(count) || 1)) }, (_, index) => index);
   if (variant === "table") return <div className="skeleton-table" role="status" aria-live="polite" aria-busy="true" aria-label={label}><span className="sr-only">{label}</span>{items.map((item) => <div className="skeleton-table-row" key={item} aria-hidden="true"><span className="skeleton skeleton-rank" /><span className="skeleton skeleton-name" /><span className="skeleton skeleton-cell" /><span className="skeleton skeleton-cell" /><span className="skeleton skeleton-cell" /></div>)}</div>;
   return <div className={`skeleton-grid ${variant === "list" ? "skeleton-list" : ""}`} role="status" aria-live="polite" aria-busy="true" aria-label={label}><span className="sr-only">{label}</span>{items.map((item) => <div className="skeleton-card" key={item} aria-hidden="true"><span className="skeleton skeleton-art" /><span className="skeleton skeleton-title" /><span className="skeleton skeleton-copy" /><span className="skeleton skeleton-meta" /></div>)}</div>;
+}
+
+/** A visible New Year 2027 wish, independent of the selected color theme. */
+export function NewYearBanner() {
+  return <aside className="new-year-banner" role="status" aria-label="Happy New Year 2027">
+    <span aria-hidden="true">✦</span>
+    <div>
+      <strong>Happy New Year 2027</strong>
+      <span>Wishing you success in every endeavour and good health throughout the year. May 2027 bring you peace, progress, and joyful learning!</span>
+    </div>
+    <span aria-hidden="true">✦</span>
+  </aside>;
 }

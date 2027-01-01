@@ -25,10 +25,10 @@ const navItems = [
 function AccessState({ message, retry }) {
   return <main className="auth-page access-page">
     <section className="auth-panel access-panel">
-      <Link href="/" aria-label="Examify home"><Brand /></Link>
+      <Link href="/" aria-label="EKJAM home"><Brand /></Link>
       <div className="eyebrow"><span />WORKSPACE ACCESS</div>
       <h1>{message?.status === 401 ? "Sign in to continue." : "Workspace unavailable."}</h1>
-      <p>{message?.status === 401 ? "Your Examify session is not active. Sign in to access your examinations and progress." : "We could not reach the Examify workspace. Check that the backend is running and try again."}</p>
+      <p>{message?.status === 401 ? "Your EKJAM session is not active. Sign in to access your examinations and progress." : "We could not reach the EKJAM workspace. Check that the backend is running and try again."}</p>
       <div className="auth-form">
         {message?.status === 401 ? <Link className="button button-primary" href="/login">Sign in <UserRound size={16} /></Link> : <button className="button button-primary" type="button" onClick={retry}>Try again</button>}
         <Link className="button button-ghost" href="/">Return to the landing page</Link>
@@ -40,7 +40,7 @@ function AccessState({ message, retry }) {
 function PublicShell({ title, children }) {
   return <div className="public-workspace">
     <Navigation variant="public" />
-    <main className="app-content public-content"><div className="public-workspace-label">{title} / EXAMIFY</div>{children}</main>
+    <main className="app-content public-content"><div className="public-workspace-label">{title} / EKJAM</div>{children}</main>
   </div>;
 }
 
@@ -69,7 +69,7 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
 
   if (allowAnonymous && (loading || !user || accessError)) return <PublicShell title={title}>{children}</PublicShell>;
   if (accessError) return <AccessState message={accessError} retry={loadUser} />;
-  if (loading || !user) return <main className="app-page"><DataSkeleton variant="list" count={3} label="Opening your Examify workspace" /></main>;
+  if (loading || !user) return <main className="app-page"><DataSkeleton variant="list" count={3} label="Opening your EKJAM workspace" /></main>;
 
   const profile = user.profile;
   const displayName = profile?.full_name || user.email?.split("@")[0] || "EX";
