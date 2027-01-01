@@ -31,7 +31,11 @@ export default function PublicExams() {
     if (!selected) return;
     setStarting(true); setError("");
     try {
-      const attempt = await api("attempts", { collection_id: selected.id, minutes: selected.duration_minutes || 30, shuffle: true });
+      const hasSavedConfig = selected.exam_config && Object.keys(selected.exam_config).length > 0;
+      const payload = hasSavedConfig
+        ? { collection_id: selected.id }
+        : { collection_id: selected.id, minutes: selected.duration_minutes || 30, shuffle: true };
+      const attempt = await api("attempts", payload);
       router.push(`/exam/${attempt.id}`);
     } catch (requestError) { setError(errorMessage(requestError)); setStarting(false); }
   };

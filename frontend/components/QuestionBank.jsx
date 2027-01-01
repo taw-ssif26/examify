@@ -7,10 +7,12 @@ import AppShell, { WorkspaceError } from "@/components/AppShell";
 import { LoadingBlock, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
+import ExamConfigForm from "@/components/ExamConfigForm";
+import { examConfigPayload, makeExamConfig } from "@/lib/examConfig";
 
-const PROMPT = `Convert the questions in my images/text to JSON only (no markdown, no extra text):\n{"schema_version":"1.0","title":"...","questions":[{"type":"mcq|text|numeric","question":"...","options":[{"id":"A","text":"..."}],"answer":"option id or value","accepted":[],"tolerance":0,"explanation":"","marks":1,"negative_marks":0}]}\nKeep the original wording and language. Never invent an answer; if unknown or unreadable, set "answer" to "" so I can fix it.`;
+const PROMPT = `Convert the questions in my images/text to JSON only (no markdown, no extra text):\n{"schema_version":"1.0","title":"...","questions":[{"type":"mcq|text|numeric","question":"...","options":[{"id":"A","text":"..."}],"answer":"option id or value","accepted":[],"tolerance":0,"explanation":"","reference":"","time_seconds":null,"answer_mode":null,"marks":1,"negative_marks":0}]}\nKeep the original wording and language. Never invent an answer; if unknown or unreadable, set "answer" to "" so I can fix it.`;
 
-const emptyManual = { title: "", type: "mcq", question: "", options: ["", "", "", ""], answer: "A", textAnswer: "", explanation: "", topic: "General", marks: 1, negativeMarks: 0 };
+const emptyManual = { title: "", type: "mcq", question: "", options: ["", "", "", ""], answer: "A", textAnswer: "", explanation: "", reference: "", timeSeconds: "", answerMode: "", topic: "General", marks: 1, negativeMarks: 0 };
 
 export default function QuestionBank() {
   const { home, error, loading, refresh } = useHome();
@@ -22,14 +24,19 @@ export default function QuestionBank() {
   const [tone, setTone] = useState("error");
   const [template, setTemplate] = useState("");
   const [publishing, setPublishing] = useState({ subject: "General", visibility: "private", published: false, is_template: false, is_competition: false, starts_at: "", ends_at: "", duration_minutes: 0 });
+  const [examConfig, setExamConfig] = useState(() => makeExamConfig());
 
   useEffect(() => { setTemplate(new URLSearchParams(window.location.search).get("template") || ""); }, []);
-  const publishingPayload = () => ({
-    ...publishing,
-    duration_minutes: Number(publishing.duration_minutes) || 0,
-    starts_at: publishing.starts_at ? new Date(publishing.starts_at).toISOString() : null,
-    ends_at: publishing.ends_at ? new Date(publishing.ends_at).toISOString() : null,
-  });
+  const publishingPayload = () => {
+    const config = examConfigPayload(examConfig);
+    return {
+      ...publishing,
+      duration_minutes: config.timing === "batch" ? Number(config.batch_minutes) || 0 : 0,
+      exam_config: config,
+      starts_at: publishing.starts_at ? new Date(publishing.starts_at).toISOString() : null,
+      ends_at: publishing.ends_at ? new Date(publishing.ends_at).toISOString() : null,
+    };
+  };
   const updatePublishing = (key, value) => setPublishing((previous) => ({ ...previous, [key]: value }));
 
   const notify = (text, nextTone = "success") => { setMessage(text); setTone(nextTone); };
@@ -58,7 +65,7 @@ export default function QuestionBank() {
       if (manual.type === "mcq" && (options.length < 2 || !options.some((option) => option.id === manual.answer))) throw new Error("Add at least two options and choose a valid correct answer.");
       const answer = manual.type === "mcq" ? manual.answer : manual.textAnswer.trim();
       if (!answer) throw new Error("Enter the correct answer before saving.");
-      const payload = { schema_version: "1.0", title: manual.title.trim(), ...publishingPayload(), questions: [{ type: manual.type, question: manual.question.trim(), options, answer, accepted: [], tolerance: 0, explanation: manual.explanation.trim(), topic: manual.topic || "General", marks: Number(manual.marks), negative_marks: Number(manual.negativeMarks) }] };
+      const payload = { schema_version: "1.0", title: manual.title.trim(), ...publishingPayload(), questions: [{ type: manual.type, question: manual.question.trim(), options, answer, accepted: [], tolerance: 0, explanation: manual.explanation.trim(), reference: manual.reference.trim() || null, time_seconds: manual.timeSeconds ? Number(manual.timeSeconds) : null, answer_mode: manual.answerMode || null, topic: manual.topic || "General", marks: Number(manual.marks), negative_marks: Number(manual.negativeMarks) }] };
       await api("collections", payload);
       setManual(emptyManual);
       notify("Question saved to a new collection.");
@@ -78,7 +85,8 @@ export default function QuestionBank() {
       {loading ? <LoadingBlock label="Opening your question bank" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : <>
         <div className="page-heading"><div><div className="eyebrow"><span />QUESTION BANK / CREATOR</div><h2>Build with precision.</h2><p>Import validated questions or create a new one manually. Every saved collection can become an examination.</p></div><span className="badge emerald">{home.collections.length} COLLECTIONS</span></div>
         {template && <div className="integration-banner"><FileJson size={17} /><div><strong>Template reference selected</strong><p>Use the validated JSON below to create your own examination. Publishing still requires a verified teacher or staff account.</p></div></div>}
-        <section className="panel publishing-panel"><div className="panel-head"><h3>Catalog & publishing</h3><span>TEACHER CONTROLS</span></div><div className="panel-body form-grid"><div className="field"><label htmlFor="publish-subject">Subject</label><input id="publish-subject" value={publishing.subject} onChange={(event) => updatePublishing("subject", event.target.value)} /></div><div className="field"><label htmlFor="publish-visibility">Visibility</label><select id="publish-visibility" className="input" value={publishing.visibility} onChange={(event) => updatePublishing("visibility", event.target.value)}><option value="private">Private</option><option value="public">Public catalog</option></select></div><div className="field"><label htmlFor="publish-duration">Default duration (minutes)</label><input id="publish-duration" type="number" min="0" max="600" value={publishing.duration_minutes} onChange={(event) => updatePublishing("duration_minutes", event.target.value)} /></div><label className="checkbox"><input type="checkbox" checked={publishing.published} onChange={(event) => updatePublishing("published", event.target.checked)} /> Publish immediately</label><label className="checkbox"><input type="checkbox" checked={publishing.is_template} onChange={(event) => updatePublishing("is_template", event.target.checked)} /> Template gallery</label><label className="checkbox"><input type="checkbox" checked={publishing.is_competition} onChange={(event) => updatePublishing("is_competition", event.target.checked)} /> Competition</label><div className="field"><label htmlFor="publish-starts">Starts at (competitions)</label><input id="publish-starts" type="datetime-local" value={publishing.starts_at} onChange={(event) => updatePublishing("starts_at", event.target.value)} /></div><div className="field"><label htmlFor="publish-ends">Ends at (competitions)</label><input id="publish-ends" type="datetime-local" value={publishing.ends_at} onChange={(event) => updatePublishing("ends_at", event.target.value)} /></div><p className="field-hint full">Students can save private collections. Publishing, templates, and competitions require the teacher role.</p></div></section>
+        <section className="panel publishing-panel"><div className="panel-head"><h3>Catalog & publishing</h3><span>TEACHER CONTROLS</span></div><div className="panel-body form-grid"><div className="field"><label htmlFor="publish-subject">Subject</label><input id="publish-subject" value={publishing.subject} onChange={(event) => updatePublishing("subject", event.target.value)} /></div><div className="field"><label htmlFor="publish-visibility">Visibility</label><select id="publish-visibility" className="input" value={publishing.visibility} onChange={(event) => updatePublishing("visibility", event.target.value)}><option value="private">Private</option><option value="public">Public catalog</option></select></div><label className="checkbox"><input type="checkbox" checked={publishing.published} onChange={(event) => updatePublishing("published", event.target.checked)} /> Publish immediately</label><label className="checkbox"><input type="checkbox" checked={publishing.is_template} onChange={(event) => updatePublishing("is_template", event.target.checked)} /> Template gallery</label><label className="checkbox"><input type="checkbox" checked={publishing.is_competition} onChange={(event) => updatePublishing("is_competition", event.target.checked)} /> Competition</label><div className="field"><label htmlFor="publish-starts">Starts at (competitions)</label><input id="publish-starts" type="datetime-local" value={publishing.starts_at} onChange={(event) => updatePublishing("starts_at", event.target.value)} /></div><div className="field"><label htmlFor="publish-ends">Ends at (competitions)</label><input id="publish-ends" type="datetime-local" value={publishing.ends_at} onChange={(event) => updatePublishing("ends_at", event.target.value)} /></div><div className="full exam-config-builder"><ExamConfigForm value={examConfig} questionCount={500} onChange={(next) => { setExamConfig(next); setPublishing((previous) => ({ ...previous, duration_minutes: next.timing === "batch" ? Number(next.batch_minutes) || 0 : 0 })); }} /></div>
+        <p className="field-hint full">Students can save private collections. Publishing, templates, and competitions require the teacher role. You can refine the question subset when starting a private attempt.</p></div></section>
         <div className="builder-layout">
           <section className="panel builder-panel">
             <div className="panel-head"><div className="mode-tabs"><button type="button" className={mode === "import" ? "active" : ""} onClick={() => setMode("import")}>Import JSON</button><button type="button" className={mode === "manual" ? "active" : ""} onClick={() => setMode("manual")}>Manual entry</button></div><FileJson size={18} /></div>
@@ -95,6 +103,9 @@ export default function QuestionBank() {
                 <div className="field full"><label htmlFor="manual-question">Question</label><textarea id="manual-question" value={manual.question} onChange={(event) => updateManual("question", event.target.value)} placeholder="Write the question clearly" required /></div>
                 {manual.type === "mcq" ? <div className="field full"><span className="field-label">Options and correct answer</span>{manual.options.map((option, index) => <div className="option-editor" key={index}><span>{String.fromCharCode(65 + index)}</span><input value={option} onChange={(event) => updateOption(index, event.target.value)} placeholder={`Option ${String.fromCharCode(65 + index)}`} aria-label={`Option ${String.fromCharCode(65 + index)}`} /><label><input type="radio" name="correct-option" checked={manual.answer === String.fromCharCode(65 + index)} onChange={() => updateManual("answer", String.fromCharCode(65 + index))} /> Correct</label></div>)}</div> : <div className="field full"><label htmlFor="manual-answer">Correct answer</label><input id="manual-answer" value={manual.textAnswer} onChange={(event) => updateManual("textAnswer", event.target.value)} placeholder={manual.type === "numeric" ? "Enter the numeric answer" : "Enter the accepted answer"} required /></div>}
                 <div className="field"><label htmlFor="manual-negative">Negative marks</label><input id="manual-negative" type="number" min="0" max="100" step="0.1" value={manual.negativeMarks} onChange={(event) => updateManual("negativeMarks", event.target.value)} /></div>
+                <div className="field"><label htmlFor="manual-time">Question time override (seconds)</label><input id="manual-time" type="number" min="1" max="3600" value={manual.timeSeconds} onChange={(event) => updateManual("timeSeconds", event.target.value)} placeholder="Use exam default" /></div>
+                <div className="field"><label htmlFor="manual-answer-mode">Answer change override</label><select id="manual-answer-mode" className="input" value={manual.answerMode} onChange={(event) => updateManual("answerMode", event.target.value)}><option value="">Use exam default</option><option value="editable">Editable until submission</option><option value="lock_on_submit">Lock on submission</option><option value="lock_on_answer">Lock MCQ on selection</option></select></div>
+                <div className="field full"><label htmlFor="manual-reference">Reference (optional)</label><input id="manual-reference" value={manual.reference} onChange={(event) => updateManual("reference", event.target.value)} placeholder="e.g. CTG Board 26 or BUET 24" maxLength={200} /></div>
                 <div className="field full"><label htmlFor="manual-explanation">Explanation (optional)</label><textarea id="manual-explanation" value={manual.explanation} onChange={(event) => updateManual("explanation", event.target.value)} placeholder="Help students understand the correct answer" /></div>
                 <div className="full"><StatusMessage tone={tone}>{message}</StatusMessage><button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save question collection"}<Save size={15} /></button></div>
               </form>}

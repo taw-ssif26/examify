@@ -564,6 +564,45 @@ body { font-size: calc(15px * var(--font-scale)); }
 :root[data-theme="light"] .hero h1, :root[data-theme="light"] .hero-copy, :root[data-theme="light"] .section-heading p { color: var(--ivory); }
 :root[data-theme="light"] .auth-shade { background: rgba(244,247,243,.82); }
 :root[data-theme="light"] .auth-panel { background: #fff; color: var(--ivory); }
+
+/* Flexible examination configuration and delivery */
+.exam-config-builder { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.exam-config-grid { gap: 16px; }
+.exam-config-form .field-hint { line-height: 1.5; }
+.exam-negative-toggle { align-self: end; min-height: 42px; }
+.question-card { min-width: 0; }
+.batch-question-list { display: flex; flex-direction: column; gap: 24px; }
+.batch-layout { align-items: start; }
+.question-card-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.question-card h2 { margin-top: 16px; }
+.question-reference { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.question-reference strong { color: var(--emerald-bright); font-weight: 500; }
+.question-timer { flex: 0 0 auto; padding: 7px 10px; font-size: 11px; }
+.answer-option.locked { cursor: not-allowed; }
+.answer-option.locked:not(.selected) { opacity: .62; }
+.answer-option.locked.selected { opacity: 1; }
+.instant-feedback { margin-top: 20px; padding: 16px; border: 1px solid var(--line); background: var(--graphite); }
+.instant-feedback.correct { border-color: var(--emerald-deep); }
+.instant-feedback.incorrect { border-color: var(--danger); }
+.instant-feedback.unanswered { border-color: var(--gold); }
+.instant-feedback strong { color: var(--ivory); font-size: 13px; }
+.instant-feedback p { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.instant-feedback p strong { color: var(--emerald-bright); }
+.question-check { margin-top: 20px; }
+.palette-grid button.submitted { border-color: var(--gold); color: var(--gold); }
+.palette-grid button:disabled { cursor: default; }
+.batch-question-area .question-progress { margin-bottom: 24px; }
+.exam-view-switch { margin-bottom: 22px; padding: 12px; border: 1px solid var(--line); background: var(--graphite); }
+.exam-view-tabs { display: flex; flex-wrap: wrap; gap: 7px; }
+.exam-view-tabs button { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 10px; }
+.exam-view-tabs button.active { border-color: var(--emerald); background: rgba(43, 128, 80, .13); color: var(--emerald-bright); }
+.exam-view-hint { margin: 10px 0 0; }
+.one-and-all-layout .question-palette { border-color: var(--emerald-deep); }
+@media (max-width: 520px) {
+  .question-card-top { align-items: flex-start; flex-direction: column; }
+  .question-timer { align-self: flex-start; }
+  .exam-config-builder { margin-top: 14px; }
+}
 .public-catalog, .publishing-panel { margin-top: 20px; }
 .public-catalog .panel-body > .filter-bar { margin-bottom: 18px; }
 .public-exam-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

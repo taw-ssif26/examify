@@ -15,6 +15,35 @@ EKJAM is a full-stack examination platform with a Next.js frontend, FastAPI/SQLA
 - Admin user/profile/session/role/content/attempt/settings controls, paginated directories, audit logs, health checks, structured request logs, and maintenance mode.
 - Database-backed production rate limiting, proactive expiration sweeps, Alembic migrations, CI, and Render/Vercel configuration.
 
+## Flexible exam builder
+
+Every collection can carry an optional `exam_config` object. The Question Bank UI exposes the same controls, and private exam setup can override them for the owner. Public attempts use the creator's saved configuration; non-owners cannot override it through the API.
+
+```json
+{
+  "mode": "sequential",
+  "timing": "question",
+  "batch_minutes": 30,
+  "question_seconds": 60,
+  "question_order": "serial",
+  "option_order": "original",
+  "count": 0,
+  "answer_mode": "editable",
+  "feedback": "immediate",
+  "negative_marking": true
+}
+```
+
+- `mode`: `sequential` shows one question and advances after each submission; `batch` shows all selected questions together with one final submission; `one_and_all` keeps both interactive views in one fixed attempt—a question-by-question runner and a scrolling all-questions page—with shared answers/checks and one final exam submission; `classic` preserves one-question navigation with a final submission.
+- `timing`: `none`, one `batch` timer, or per-question `question` timers. Batch timing uses `batch_minutes`; question timing uses `question_seconds` (1–3600 seconds).
+- `count`: `0` includes every uploaded question; a positive value selects a subset. `question_order` and `option_order` independently control serial/random ordering.
+- `answer_mode`: `editable`, `lock_on_submit`, or `lock_on_answer`. The last option locks an MCQ immediately after its first selection; text and numeric answers lock at submission.
+- `feedback`: `final` reveals answers in the result review. `immediate` reveals feedback only after a question is checked/submitted; unsubmitted questions never expose answers.
+- `negative_marking`: enables or disables negative marking for the attempt. Each question's existing `negative_marks` value controls its penalty when enabled.
+- Questions may include an optional `reference` (for example, `CTG Board 26`), plus per-question `time_seconds` and `answer_mode` overrides.
+
+The resolved configuration and progress are snapshotted on each attempt, so editing a collection does not change an active exam. Migration `002_flexible_exams` additively upgrades databases already at `001_production_schema`.
+
 ## Local development
 
 Requirements: Python 3.13 and Node.js 22 (or a compatible Node 20+ release).
@@ -157,7 +186,7 @@ Inspection prints table/column names only and never changes schema. Promotion re
 - Accounts: `/api/register`, `/api/login`, `/api/logout`, `/api/me`, `/api/profile`
 - Recovery/OAuth: `/api/auth/google/start`, `/api/auth/google/callback`, `/api/auth/forgot-password`, `/api/auth/reset-password`
 - Content: `/api/collections`, `/api/collections/{id}`, `/api/exams`, `/api/templates`, `/api/competitions`
-- Attempts: `/api/attempts`, `/api/attempts/{id}`, `/api/attempts/{id}/answer`, `/api/attempts/{id}/submit`
+- Attempts: `/api/attempts`, `/api/attempts/{id}`, `/api/attempts/{id}/answer`, `/api/attempts/{id}/questions/{index}/submit`, `/api/attempts/{id}/submit`
 - Analytics/ranking: `/api/analytics`, `/api/leaderboard?period=all|weekly|monthly`, `/api/stats`
 - Teacher/admin: `/api/teacher/*`, `/api/admin/*`
 - Operations: `/api/health`, `/api/admin/health`

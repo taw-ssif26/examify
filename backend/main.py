@@ -44,6 +44,12 @@ ph = PasswordHasher()
 ROLES = ("student", "teacher", "admin", "super_admin")
 STAFF_ROLES = ("teacher", "admin", "super_admin")
 ADMIN_ROLES = ("admin", "super_admin")
+DeliveryMode = Literal["classic", "sequential", "batch", "one_and_all"]
+TimingMode = Literal["none", "batch", "question"]
+AnswerMode = Literal["editable", "lock_on_submit", "lock_on_answer"]
+FeedbackMode = Literal["immediate", "final"]
+QuestionOrder = Literal["serial", "random"]
+OptionOrder = Literal["original", "random"]
 API_PUBLIC_URL = os.getenv("API_PUBLIC_URL", FRONT).rstrip("/")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
@@ -118,6 +124,9 @@ class Collection(Base):
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     difficulty: Mapped[str] = mapped_column(String(40), default="Intermediate", nullable=False)
     duration_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Flexible delivery, timing, feedback, and scoring defaults for each exam.
+    # Existing collections have an empty object and retain legacy behavior.
+    exam_config: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     is_template: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     published: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_competition: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -136,6 +145,10 @@ class Attempt(Base):
     answers: Mapped[dict] = mapped_column(JSON, default=dict)
     deadline: Mapped[float | None]
     result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    # The resolved configuration and server-side progress are snapshotted at
+    # start so later collection edits cannot change an active attempt.
+    exam_config: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    progress: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -704,6 +717,11 @@ class Question(BaseModel):
     accepted: list[str] = Field(default_factory=list)
     tolerance: float = Field(0, ge=0, allow_inf_nan=False)
     explanation: str = Field(default="", max_length=5000)
+    reference: str | None = Field(default=None, max_length=200)
+    # Optional per-question overrides; exam-level defaults still apply when
+    # these are omitted. Time is expressed in seconds for precise timers.
+    time_seconds: int | None = Field(default=None, ge=1, le=3600)
+    answer_mode: AnswerMode | None = None
     topic: str = Field(default="General", min_length=1, max_length=120)
     marks: float = Field(1, gt=0, le=100, allow_inf_nan=False)
     negative_marks: float = Field(0, ge=0, le=100, allow_inf_nan=False)
@@ -729,6 +747,14 @@ class Question(BaseModel):
     def clean_explanation(cls, value):
         return value.strip()
 
+    @field_validator("reference")
+    @classmethod
+    def clean_reference(cls, value):
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
     @field_validator("topic")
     @classmethod
     def clean_topic(cls, value):
@@ -747,6 +773,27 @@ class Question(BaseModel):
         return self
 
 
+class ExamConfig(BaseModel):
+    """Creator-controlled behavior for one examination attempt.
+
+    ``classic`` is retained for old collections: one question at a time with
+    navigation and one final submission. New exams can choose sequential
+    per-question submission, a batch page, or ``one_and_all`` with two
+    interactive views in one fixed attempt.
+    """
+
+    mode: DeliveryMode = "classic"
+    timing: TimingMode = "none"
+    batch_minutes: int = Field(default=0, ge=0, le=600)
+    question_seconds: int = Field(default=60, ge=1, le=3600)
+    question_order: QuestionOrder = "serial"
+    option_order: OptionOrder = "original"
+    count: int = Field(default=0, ge=0)
+    answer_mode: AnswerMode = "editable"
+    feedback: FeedbackMode = "final"
+    negative_marking: bool = True
+
+
 class Import(BaseModel):
     schema_version: Literal["1.0"]
     title: str = Field(min_length=1, max_length=200)
@@ -755,6 +802,7 @@ class Import(BaseModel):
     description: str = Field(default="", max_length=5000)
     difficulty: Literal["Foundation", "Intermediate", "Advanced", "Challenging"] = "Intermediate"
     visibility: Literal["private", "public"] = "private"
+    exam_config: ExamConfig | None = None
     published: bool = False
     is_template: bool = False
     is_competition: bool = False
@@ -799,6 +847,7 @@ def collection_metadata(data: Import):
         "is_template": data.is_template,
         "is_competition": data.is_competition,
         "duration_minutes": data.duration_minutes,
+        "exam_config": data.exam_config.model_dump() if data.exam_config is not None else {},
         "starts_at": data.starts_at,
         "ends_at": data.ends_at,
     }
@@ -935,6 +984,7 @@ def admin_collection_view(c: Collection, s: Session, include_questions=False, ow
         "difficulty": c.difficulty,
         "duration_minutes": c.duration_minutes,
         "visibility": c.visibility,
+        "exam_config": c.exam_config or {},
         "published": c.published,
         "is_template": c.is_template,
         "is_competition": c.is_competition,
@@ -1101,8 +1151,10 @@ def admin_update_collection(collection_id: int, data: Import, u: User = Depends(
     collection.title = data.title
     collection.questions = [question.model_dump() for question in data.questions]
     supplied = data.model_dump(exclude_unset=True)
-    for key in ("subject", "description", "difficulty", "visibility", "published", "is_template", "is_competition", "duration_minutes", "starts_at", "ends_at"):
+    for key in ("subject", "description", "difficulty", "visibility", "published", "is_template", "is_competition", "duration_minutes", "exam_config", "starts_at", "ends_at"):
         if key in supplied:
+            if key == "exam_config" and supplied[key] is None:
+                continue
             setattr(collection, key, supplied[key])
     if collection.published:
         collection.visibility = "public"
@@ -1240,6 +1292,7 @@ def home(u: User = Depends(me), s: Session = Depends(db)):
         "id": c.id, "title": c.title, "count": len(c.questions or []),
         "subject": c.subject, "description": c.description, "difficulty": c.difficulty,
         "duration_minutes": c.duration_minutes, "visibility": c.visibility,
+        "exam_config": c.exam_config or {},
         "published": c.published, "is_template": c.is_template, "is_competition": c.is_competition,
         "starts_at": c.starts_at.isoformat() if c.starts_at else None,
         "ends_at": c.ends_at.isoformat() if c.ends_at else None,
@@ -1248,6 +1301,123 @@ def home(u: User = Depends(me), s: Session = Depends(db)):
                           "score": (a.result or {}).get("score"),
                           "completed_at": a.completed_at.isoformat() if a.completed_at else None,
                           "duration_seconds": a.duration_seconds} for a in atts]}
+
+def resolve_exam_config(collection, start):
+    """Merge saved creator defaults with the legacy and new start payloads."""
+    stored = dict(collection.exam_config or {})
+    supplied = start.exam_config
+    if supplied is not None:
+        stored.update(supplied.model_dump(exclude_unset=True))
+    legacy = not stored and supplied is None
+    if not legacy:
+        stored.setdefault("batch_minutes", collection.duration_minutes or 0)
+    config = ExamConfig.model_validate(stored or {})
+    if legacy:
+        # Old API clients expect one-question navigation, a random order by
+        # default, and the collection's duration when no explicit minutes are
+        # supplied. New clients use the structured configuration above.
+        config.mode = "classic"
+        config.batch_minutes = collection.duration_minutes or 0
+        config.timing = "batch" if config.batch_minutes else "none"
+        config.question_order = "random"
+        config.option_order = "random"
+    if start.minutes is not None:
+        config.batch_minutes = start.minutes
+        if supplied is None or "timing" not in supplied.model_fields_set:
+            config.timing = "batch" if start.minutes > 0 else "none"
+    if start.shuffle is not None:
+        config.question_order = "random" if start.shuffle else "serial"
+        if supplied is None or "option_order" not in supplied.model_fields_set:
+            config.option_order = "random" if start.shuffle else "original"
+    if start.count is not None:
+        config.count = start.count
+    if config.mode == "classic" and config.timing == "question":
+        raise HTTPException(422, "Per-question timers require sequential, batch, or one_and_all delivery")
+    if config.timing == "batch" and config.batch_minutes <= 0:
+        raise HTTPException(422, "Batch timing requires a positive duration")
+    return config
+
+
+def new_exam_progress():
+    return {
+        "current_index": 0,
+        "submitted": [],
+        "locked": [],
+        "question_results": {},
+        "question_deadlines": {},
+        "expired": [],
+        "last_submitted": None,
+    }
+
+
+def attempt_config(attempt):
+    raw = attempt.exam_config or {}
+    if not raw:
+        return ExamConfig(
+            mode="classic",
+            timing="batch" if attempt.deadline is not None else "none",
+        )
+    try:
+        return ExamConfig.model_validate(raw)
+    except Exception:
+        # A malformed legacy JSON object must not make an existing attempt
+        # unreadable. New writes are validated before they reach this column.
+        return ExamConfig(
+            mode="classic",
+            timing="batch" if attempt.deadline is not None else "none",
+        )
+
+
+def attempt_progress(attempt):
+    progress = dict(attempt.progress or {})
+    defaults = new_exam_progress()
+    for key, value in defaults.items():
+        progress.setdefault(key, value)
+    for key in ("submitted", "locked", "expired"):
+        progress[key] = sorted({int(index) for index in progress.get(key, [])})
+    progress["question_results"] = dict(progress.get("question_results") or {})
+    progress["question_deadlines"] = {
+        str(index): float(deadline)
+        for index, deadline in (progress.get("question_deadlines") or {}).items()
+    }
+    progress["current_index"] = int(progress.get("current_index") or 0)
+    return progress
+
+
+def question_duration(question, config):
+    return int(question.get("time_seconds") or config.question_seconds)
+
+
+def current_question_index(attempt, progress):
+    questions = attempt.snapshot or []
+    if not questions:
+        return 0
+    config = attempt_config(attempt)
+    submitted = set(progress.get("submitted", []))
+    if config.mode == "sequential":
+        current = progress.get("current_index", 0)
+        if 0 <= current < len(questions) and current not in submitted:
+            return current
+        for index in range(len(questions)):
+            if index not in submitted:
+                return index
+        return len(questions) - 1
+    # Classic, batch, and One & All views can navigate independently of submission state.
+    answers = attempt.answers or {}
+    for index in range(len(questions)):
+        if not answers.get(str(index)):
+            return index
+    return 0
+
+
+def question_remaining(attempt, progress, now):
+    submitted = set(progress.get("submitted", []))
+    return {
+        str(index): max(0.0, float(deadline) - now)
+        for index, deadline in (progress.get("question_deadlines") or {}).items()
+        if int(index) not in submitted
+    }
+
 
 def numeric_matches(given, expected, tolerance):
     given_number, expected_number = number(given), number(expected)
@@ -1268,25 +1438,56 @@ def numeric_matches(given, expected, tolerance):
         return False
 
 
+def correct_answer_text(question):
+    if question.get("type") == "mcq":
+        for option in question.get("options") or []:
+            if option.get("id") == question.get("answer"):
+                return option.get("text") or question.get("answer") or ""
+    return question.get("answer") or ""
+
+
+def score_question(question, given, negative_marking=True):
+    given = str(given or "").strip()
+    if not given:
+        status, got = "unanswered", Decimal(0)
+    else:
+        if question["type"] == "mcq":
+            ok = given == question["answer"]
+        elif question["type"] == "text":
+            ok = norm(given) in [norm(x) for x in [question["answer"], *(question.get("accepted") or [])]]
+        else:
+            ok = numeric_matches(given, question["answer"], question.get("tolerance", 0))
+        status = "correct" if ok else "incorrect"
+        if ok:
+            got = Decimal(str(question["marks"]))
+        elif negative_marking:
+            got = -Decimal(str(question.get("negative_marks") or 0))
+        else:
+            got = Decimal(0)
+    return {"status": status, "marks": float(got), "topic": question.get("topic") or "General"}
+
+
 def score(a):
     total, rows = Decimal(0), []
     answers = a.answers or {}
     snapshot = a.snapshot or []
+    negative_marking = attempt_config(a).negative_marking
     for i, q in enumerate(snapshot):
-        given = answers.get(str(i), "").strip()
-        if not given: status, got = "unanswered", Decimal(0)
-        else:
-            if q["type"] == "mcq": ok = given == q["answer"]
-            elif q["type"] == "text": ok = norm(given) in [norm(x) for x in [q["answer"], *(q.get("accepted") or [])]]
-            else: ok = numeric_matches(given, q["answer"], q.get("tolerance", 0))
-            status = "correct" if ok else "incorrect"
-            got = Decimal(str(q["marks"])) if ok else -Decimal(str(q["negative_marks"]))
-        total += got
-        rows.append({"status": status, "marks": float(got), "topic": q.get("topic") or "General"})
+        row = score_question(q, answers.get(str(i), ""), negative_marking)
+        total += Decimal(str(row["marks"]))
+        rows.append(row)
     return {"score": float(total), "max": sum(q["marks"] for q in snapshot), "rows": rows}
 
 
 def mark_completed(attempt):
+    # Final submission locks every question, including questions left blank or
+    # not reached in a sequential attempt.
+    progress = attempt_progress(attempt)
+    progress["submitted"] = list(range(len(attempt.snapshot or [])))
+    progress["locked"] = list(range(len(attempt.snapshot or [])))
+    progress["question_deadlines"] = {}
+    progress["current_index"] = max(0, len(attempt.snapshot or []) - 1)
+    attempt.progress = progress
     attempt.result = score(attempt)
     now = datetime.now(timezone.utc)
     # If a timed attempt was finalized lazily or by the scheduler after its
@@ -1303,21 +1504,91 @@ def mark_completed(attempt):
         attempt.duration_seconds = max(0, (completed_at - started).total_seconds())
 
 
-def finalize_expired(s: Session, owner=None):
-    """Persist scores for expired attempts when platform data is accessed.
+def submit_question_state(attempt, index, automatic=False, now=None):
+    """Lock and score one question, advancing sequential attempts when needed."""
+    if attempt.result:
+        return
+    progress = attempt_progress(attempt)
+    if index in progress["submitted"] or not 0 <= index < len(attempt.snapshot or []):
+        return
+    config = attempt_config(attempt)
+    now = time.time() if now is None else now
+    question = attempt.snapshot[index]
+    row = score_question(
+        question,
+        (attempt.answers or {}).get(str(index), ""),
+        config.negative_marking,
+    )
+    progress["question_results"][str(index)] = row
+    progress["submitted"] = sorted(set(progress["submitted"] + [index]))
+    progress["locked"] = sorted(set(progress["locked"] + [index]))
+    if automatic:
+        progress["expired"] = sorted(set(progress["expired"] + [index]))
+    progress["last_submitted"] = index
+    progress["question_deadlines"].pop(str(index), None)
+    attempt.progress = progress
 
-    This is intentionally database-backed and works across restarts. A separate
-    scheduler can call the same function for proactive expiration; no in-memory
-    timer is relied upon for correctness.
-    """
-    query = select(Attempt).where(Attempt.result.is_(None), Attempt.deadline.is_not(None)).with_for_update()
+    if config.mode == "sequential":
+        if len(progress["submitted"]) >= len(attempt.snapshot) or index == len(attempt.snapshot) - 1:
+            mark_completed(attempt)
+        else:
+            next_index = index + 1
+            progress["current_index"] = next_index
+            if config.timing == "question":
+                progress["question_deadlines"][str(next_index)] = now + question_duration(
+                    attempt.snapshot[next_index], config
+                )
+            attempt.progress = progress
+    # Batch, classic, and One & All question checks provide per-question
+    # feedback/locking only. They never finalize the attempt implicitly: the
+    # exam has one explicit final submission (or an overall timer expiry).
+
+
+def expire_attempt(attempt, now=None):
+    """Apply overall and per-question deadlines to one persisted attempt."""
+    if attempt.result:
+        return False
+    now = time.time() if now is None else now
+    if attempt.deadline is not None and now >= attempt.deadline:
+        mark_completed(attempt)
+        return True
+    config = attempt_config(attempt)
+    if config.timing != "question":
+        return False
+    progress = attempt_progress(attempt)
+    changed = False
+    if config.mode == "sequential":
+        index = current_question_index(attempt, progress)
+        deadline = progress["question_deadlines"].get(str(index))
+        if deadline is not None and now >= deadline:
+            submit_question_state(attempt, index, automatic=True, now=now)
+            changed = True
+    else:
+        due = [
+            int(index) for index, deadline in progress["question_deadlines"].items()
+            if int(index) not in progress["submitted"] and now >= deadline
+        ]
+        for index in sorted(due):
+            if attempt.result:
+                break
+            if index in attempt_progress(attempt)["submitted"]:
+                continue
+            submit_question_state(attempt, index, automatic=True, now=now)
+            changed = True
+    return changed
+
+
+def finalize_expired(s: Session, owner=None):
+    """Persist overall and per-question expirations across workers/restarts."""
+    # Per-question attempts intentionally have no single overall deadline, so
+    # scanning incomplete attempts is necessary for portable SQL/JSON storage.
+    query = select(Attempt).where(Attempt.result.is_(None)).with_for_update()
     if owner is not None:
         query = query.where(Attempt.owner == owner)
     now = time.time()
     changed = 0
     for attempt in s.scalars(query).all():
-        if attempt.deadline is not None and now >= attempt.deadline:
-            mark_completed(attempt)
+        if expire_attempt(attempt, now):
             changed += 1
     if changed:
         s.commit()
@@ -1326,13 +1597,18 @@ def finalize_expired(s: Session, owner=None):
 
 def load(id, u, s):
     a = s.get(Attempt, id, with_for_update=True)
-    if not a or a.owner != u.id: raise HTTPException(404, "Not found")
-    # The server deadline is authoritative: late answers cannot be changed or scored.
-    if not a.result and a.deadline is not None and time.time() >= a.deadline:
-        mark_completed(a); s.commit()
+    if not a or a.owner != u.id:
+        raise HTTPException(404, "Not found")
+    # Server deadlines are authoritative: late answers cannot be changed.
+    if not a.result and expire_attempt(a):
+        s.commit()
     return a
 
-PUBLIC_QUESTION_FIELDS = {"type", "question", "options", "topic", "marks", "negative_marks"}
+
+PUBLIC_QUESTION_FIELDS = {
+    "type", "question", "options", "topic", "marks", "negative_marks",
+    "reference", "time_seconds", "answer_mode",
+}
 
 
 def public_question(question):
@@ -1344,20 +1620,58 @@ def public_question(question):
     return {key: value for key, value in question.items() if key in PUBLIC_QUESTION_FIELDS}
 
 
+def question_feedback(attempt, index, progress):
+    question = attempt.snapshot[index]
+    row = progress["question_results"].get(str(index)) or score_question(
+        question,
+        (attempt.answers or {}).get(str(index), ""),
+        attempt_config(attempt).negative_marking,
+    )
+    return {
+        "status": row["status"],
+        "marks": row["marks"],
+        "correct_answer": correct_answer_text(question),
+        "explanation": question.get("explanation") or "",
+        "reference": question.get("reference"),
+    }
+
+
 def view(a):
+    config = attempt_config(a)
+    progress = attempt_progress(a)
+    now = time.time()
     questions = [dict(q) for q in a.snapshot] if a.result else [public_question(q) for q in a.snapshot]
-    return {"id": a.id, "collection_id": a.collection_id, "title": a.title, "answers": a.answers, "result": a.result,
-            "remaining": None if a.deadline is None else max(0, a.deadline - time.time()),
-            "started_at": a.started_at.isoformat() if a.started_at else None,
-            "completed_at": a.completed_at.isoformat() if a.completed_at else None,
-            "duration_seconds": a.duration_seconds,
-            "questions": questions}
+    feedbacks = {}
+    if not a.result and config.feedback == "immediate":
+        # Only submitted questions may reveal an answer or explanation.
+        feedbacks = {
+            str(index): question_feedback(a, index, progress)
+            for index in progress["submitted"]
+        }
+    return {
+        "id": a.id, "collection_id": a.collection_id, "title": a.title,
+        "answers": a.answers or {}, "result": a.result,
+        "remaining": None if a.deadline is None else max(0, a.deadline - now),
+        "started_at": a.started_at.isoformat() if a.started_at else None,
+        "completed_at": a.completed_at.isoformat() if a.completed_at else None,
+        "duration_seconds": a.duration_seconds,
+        "questions": questions,
+        "exam_config": config.model_dump(),
+        "current_index": current_question_index(a, progress),
+        "submitted": progress["submitted"],
+        "locked": progress["locked"],
+        "question_remaining": {} if a.result else question_remaining(a, progress, now),
+        "feedbacks": feedbacks,
+    }
+
 
 class Start(BaseModel):
     collection_id: int
-    count: int = Field(0, ge=0)
-    minutes: int = Field(0, ge=0, le=600)
-    shuffle: bool = True
+    # Optional legacy fields remain compatible with existing API clients.
+    count: int | None = Field(default=None, ge=0)
+    minutes: int | None = Field(default=None, ge=0, le=600)
+    shuffle: bool | None = None
+    exam_config: ExamConfig | None = None
 
 def utc_timestamp(value):
     if value is None:
@@ -1376,6 +1690,11 @@ def start(c: Start, u: User = Depends(me), s: Session = Depends(db)):
     is_public = col.published and col.visibility == "public"
     if not is_owner and not is_public:
         raise HTTPException(404, "Not found")
+    if not is_owner and col.exam_config and (
+        c.exam_config is not None or c.minutes is not None
+        or c.shuffle is not None or c.count is not None
+    ):
+        raise HTTPException(403, "Exam settings are controlled by the collection creator")
     if not u.verified:
         raise HTTPException(403, "Verify your account before starting an examination")
     if col.is_competition:
@@ -1389,19 +1708,37 @@ def start(c: Start, u: User = Depends(me), s: Session = Depends(db)):
         ))
         if not is_owner and registration is None:
             raise HTTPException(403, "Register for this competition first")
+    config = resolve_exam_config(col, c)
     qs = [dict(q) for q in (col.questions or [])]
     if not qs:
         raise HTTPException(422, "This collection has no questions")
-    if c.count and c.count > len(qs):
+    if config.count > len(qs):
         raise HTTPException(422, "Question count exceeds the collection size")
-    if c.shuffle:
+    if config.question_order == "random":
         random.shuffle(qs)
+    qs = qs[:config.count or len(qs)]
+    if config.option_order == "random":
         for q in qs:
             q["options"] = random.sample(q["options"], len(q["options"]))
-    minutes = c.minutes or col.duration_minutes
-    a = Attempt(owner=u.id, collection_id=col.id, title=col.title,
-                snapshot=qs[:c.count or len(qs)], answers={}, started_at=datetime.now(timezone.utc),
-                deadline=time.time() + minutes * 60 if minutes else None)
+
+    now = time.time()
+    progress = new_exam_progress()
+    deadline = None
+    if config.timing == "batch":
+        deadline = now + config.batch_minutes * 60
+    elif config.timing == "question":
+        if config.mode == "sequential":
+            progress["question_deadlines"]["0"] = now + question_duration(qs[0], config)
+        else:
+            # Every question is available in batch and One & All views, so
+            # all individual timers start when the attempt starts.
+            for index, question in enumerate(qs):
+                progress["question_deadlines"][str(index)] = now + question_duration(question, config)
+    a = Attempt(
+        owner=u.id, collection_id=col.id, title=col.title,
+        snapshot=qs, answers={}, started_at=datetime.now(timezone.utc),
+        deadline=deadline, exam_config=config.model_dump(), progress=progress,
+    )
     s.add(a); s.commit()
     return view(a)
 
@@ -1416,9 +1753,43 @@ class Answer(BaseModel):
 @app.put("/api/attempts/{id}/answer")
 def answer(id: int, b: Answer, u: User = Depends(me), s: Session = Depends(db)):
     a = load(id, u, s)
-    if a.result or b.index >= len(a.snapshot): raise HTTPException(409, "Attempt is closed")
-    a.answers = {**a.answers, str(b.index): b.value}; s.commit()
+    if a.result or b.index >= len(a.snapshot):
+        raise HTTPException(409, "Attempt is closed")
+    config = attempt_config(a)
+    progress = attempt_progress(a)
+    if b.index in progress["submitted"] or b.index in progress["locked"]:
+        raise HTTPException(409, "This answer is locked")
+    if config.mode == "sequential" and b.index != current_question_index(a, progress):
+        raise HTTPException(409, "Submit the current question before moving to another")
+    question = a.snapshot[b.index]
+    answer_mode = question.get("answer_mode") or config.answer_mode
+    if answer_mode == "lock_on_answer" and question.get("type") == "mcq" and (a.answers or {}).get(str(b.index)):
+        raise HTTPException(409, "This answer is locked")
+    a.answers = {**(a.answers or {}), str(b.index): b.value}
+    if answer_mode == "lock_on_answer" and question.get("type") == "mcq":
+        progress["locked"] = sorted(set(progress["locked"] + [b.index]))
+        a.progress = progress
+    s.commit()
     return {}
+
+
+@app.post("/api/attempts/{id}/questions/{index}/submit")
+def submit_question(id: int, index: int, u: User = Depends(me), s: Session = Depends(db)):
+    a = load(id, u, s)
+    if a.result:
+        return view(a)
+    if not 0 <= index < len(a.snapshot):
+        raise HTTPException(404, "Question not found")
+    config = attempt_config(a)
+    progress = attempt_progress(a)
+    if index in progress["submitted"]:
+        return view(a)
+    if config.mode == "sequential" and index != current_question_index(a, progress):
+        raise HTTPException(409, "Submit the current question before moving to another")
+    submit_question_state(a, index)
+    s.commit()
+    return view(a)
+
 
 @app.post("/api/attempts/{id}/submit")
 def submit(id: int, u: User = Depends(me), s: Session = Depends(db)):
@@ -1618,6 +1989,7 @@ def collection_public_view(collection, s: Session, include_questions=False, regi
         "description": collection.description, "difficulty": collection.difficulty,
         "duration_minutes": collection.duration_minutes, "count": len(collection.questions or []),
         "visibility": collection.visibility, "published": collection.published,
+        "exam_config": collection.exam_config or {},
         "is_template": collection.is_template, "is_competition": collection.is_competition,
         "starts_at": iso_date(collection.starts_at), "ends_at": iso_date(collection.ends_at),
         "status": status, "owner_name": profile.full_name if profile else (owner.email.split("@")[0] if owner else "EKJAM"),
@@ -1728,6 +2100,9 @@ def update_owned_collection(collection_id: int, data: Import, u: User = Depends(
     if not collection or collection.owner != u.id:
         raise HTTPException(404, "Collection not found")
     metadata = collection_metadata(data)
+    if data.exam_config is None:
+        # Partial legacy updates must not erase flexible exam settings.
+        metadata.pop("exam_config", None)
     if (metadata["published"] or metadata["is_template"] or metadata["is_competition"]) and not can_publish(u, s):
         raise HTTPException(403, "Teacher access is required to publish content")
     collection.title = data.title

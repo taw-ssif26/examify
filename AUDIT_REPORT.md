@@ -8,7 +8,7 @@
 
 ## Current production-scope verification (31 December 2026)
 
-- **39 backend regressions passed**, including the oldest-schema Alembic upgrade, data-preservation check, and deadline-bounded analytics check.
+- **53 backend regressions passed**, including flexible exam delivery (including `one_and_all`), timing/locking/feedback, ordering/subsets, the oldest-schema and previous-revision Alembic upgrades, data-preservation checks, and deadline-bounded analytics checks.
 - **Next.js production build passed with 20 routes**.
 - Current Chromium journeys passed for registration/verification, password reset/session revocation, public catalog, exam scoring, analytics, profile privacy, settings, admin pagination/settings, teacher publishing, and role restrictions. A temporary mocked Google provider verified the same-origin callback/cookie flow; live Google delivery remains unverified.
 - Settled axe WCAG A/AA scans passed for the current anonymous, mobile, authenticated, admin, public-profile, exam-runner, dashboard, and teacher-studio routes tested.

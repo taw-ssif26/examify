@@ -33,10 +33,10 @@ DEFAULTS = {
     "collections": {
         "visibility": "'private'", "subject": "'General'", "description": "''",
         "difficulty": "'Intermediate'", "duration_minutes": "0", "is_template": "false",
-        "published": "false", "is_competition": "false",
+        "published": "false", "is_competition": "false", "exam_config": "'{}'",
         "created_at": "current_timestamp", "updated_at": "current_timestamp",
     },
-    "attempts": {"answers": "'{}'", "started_at": "current_timestamp"},
+    "attempts": {"answers": "'{}'", "started_at": "current_timestamp", "exam_config": "'{}'", "progress": "'{}'"},
     "site_settings": {
         "registration_enabled": "true", "maintenance_mode": "false", "leaderboard_enabled": "true",
         "public_profiles_enabled": "false", "site_name": "'EKJAM'", "updated_at": "current_timestamp",
@@ -132,9 +132,9 @@ def downgrade():
         if "ix_attempts_collection_id" in attempt_indexes:
             op.drop_index("ix_attempts_collection_id", table_name="attempts")
     for table, columns in (
-        ("attempts", ["collection_id", "completed_at", "duration_seconds", "started_at"]),
+        ("attempts", ["collection_id", "completed_at", "duration_seconds", "started_at", "exam_config", "progress"]),
         ("site_settings", ["maintenance_mode", "leaderboard_enabled", "public_profiles_enabled", "support_email", "site_name"]),
-        ("collections", ["visibility", "subject", "description", "difficulty", "duration_minutes", "is_template", "published", "is_competition", "starts_at", "ends_at", "created_at", "updated_at"]),
+        ("collections", ["visibility", "subject", "description", "difficulty", "duration_minutes", "exam_config", "is_template", "published", "is_competition", "starts_at", "ends_at", "created_at", "updated_at"]),
         ("profiles", ["public_visible", "show_institute", "show_class", "show_bio"]),
     ):
         existing = {column["name"] for column in sa.inspect(bind).get_columns(table)}

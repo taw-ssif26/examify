@@ -9,6 +9,8 @@ import { LoadingBlock, Modal, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
 import PublicExams from "@/components/PublicExams";
+import ExamConfigForm from "@/components/ExamConfigForm";
+import { examConfigFromCollection, examConfigPayload, makeExamConfig } from "@/lib/examConfig";
 
 const PAGE_SIZE = 6;
 
@@ -22,7 +24,7 @@ export default function ExamExplorer() {
   const [selected, setSelected] = useState(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
-  const [config, setConfig] = useState({ count: 0, minutes: 30, shuffle: true });
+  const [config, setConfig] = useState(() => makeExamConfig());
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -33,7 +35,13 @@ export default function ExamExplorer() {
   useEffect(() => {
     const id = Number(new URLSearchParams(window.location.search).get("collection"));
     const collection = home?.collections.find((item) => item.id === id);
-    if (collection) setSelected(collection);
+    if (collection) {
+      setSelected(collection);
+      const hasSavedConfig = collection.exam_config && Object.keys(collection.exam_config).length > 0;
+      setConfig(hasSavedConfig
+        ? examConfigFromCollection(collection)
+        : makeExamConfig({ timing: "batch", batch_minutes: collection.duration_minutes || 30 }, { durationMinutes: collection.duration_minutes }));
+    }
   }, [home]);
 
   const filtered = useMemo(() => {
@@ -54,7 +62,10 @@ export default function ExamExplorer() {
   const openDetails = (collection) => {
     setSelected(collection);
     setStartError("");
-    setConfig({ count: 0, minutes: 30, shuffle: true });
+    const hasSavedConfig = collection.exam_config && Object.keys(collection.exam_config).length > 0;
+    setConfig(hasSavedConfig
+      ? examConfigFromCollection(collection)
+      : makeExamConfig({ timing: "batch", batch_minutes: collection.duration_minutes || 30 }, { durationMinutes: collection.duration_minutes }));
   };
 
   const start = async () => {
@@ -62,7 +73,10 @@ export default function ExamExplorer() {
     setStarting(true);
     setStartError("");
     try {
-      const attempt = await api("attempts", { collection_id: selected.id, ...config, count: Number(config.count), minutes: Number(config.minutes) });
+      const attempt = await api("attempts", {
+        collection_id: selected.id,
+        exam_config: examConfigPayload(config),
+      });
       router.push(`/exam/${attempt.id}`);
     } catch (requestError) {
       setStartError(errorMessage(requestError));
@@ -94,7 +108,7 @@ export default function ExamExplorer() {
       )}
       <PublicExams />
       <Modal open={!!selected} onClose={() => setSelected(null)} title={selected?.title || "Examination details"} className="exam-details-modal">
-        {selected && <div className="exam-details"><div className="detail-badges"><span className="badge emerald">PRIVATE COLLECTION</span><span className="badge">{selected.count} QUESTIONS</span></div><p>Review the examination structure and choose your timing before starting. Your answers are saved as you work.</p><div className="detail-list"><div><span>Creator</span><strong>You</strong></div><div><span>Question source</span><strong>Your question bank</strong></div><div><span>Scoring</span><strong>Server-scored · negative marking supported</strong></div><div><span>Visibility</span><strong>Private to your account</strong></div></div><div className="rules-box"><ShieldCheck size={17} /><p><strong>Before you begin</strong>Keep this tab open. The server authoritatively submits an attempt when its timer expires.</p></div><div className="form-grid exam-config"><div className="field"><label htmlFor="exam-count">Questions</label><input id="exam-count" type="number" min="0" max={selected.count} value={config.count} onChange={(event) => setConfig({ ...config, count: event.target.value })} /><span className="field-hint">0 includes all {selected.count} questions</span></div><div className="field"><label htmlFor="exam-minutes">Duration (minutes)</label><input id="exam-minutes" type="number" min="0" max="600" value={config.minutes} onChange={(event) => setConfig({ ...config, minutes: event.target.value })} /><span className="field-hint">0 for an untimed attempt</span></div><label className="checkbox full"><input type="checkbox" checked={config.shuffle} onChange={(event) => setConfig({ ...config, shuffle: event.target.checked })} /> Shuffle questions and options</label></div><StatusMessage>{startError}</StatusMessage><div className="modal-actions"><button className="button button-ghost" type="button" onClick={() => setSelected(null)}>Cancel</button><button className="button button-primary" type="button" onClick={start} disabled={starting}>{starting ? "Starting…" : "Start examination"}<ChevronRight size={15} /></button></div></div>}
+        {selected && <div className="exam-details"><div className="detail-badges"><span className="badge emerald">PRIVATE COLLECTION</span><span className="badge">{selected.count} QUESTIONS</span></div><p>Review the examination structure and choose your timing before starting. Your answers are saved as you work.</p><div className="detail-list"><div><span>Creator</span><strong>You</strong></div><div><span>Question source</span><strong>Your question bank</strong></div><div><span>Scoring</span><strong>Server-scored · negative marking supported</strong></div><div><span>Visibility</span><strong>Private to your account</strong></div></div><div className="rules-box"><ShieldCheck size={17} /><p><strong>Before you begin</strong>Keep this tab open. The server authoritatively submits an attempt when its timer expires.</p></div><ExamConfigForm value={config} onChange={setConfig} questionCount={selected.count} /><StatusMessage>{startError}</StatusMessage><div className="modal-actions"><button className="button button-ghost" type="button" onClick={() => setSelected(null)}>Cancel</button><button className="button button-primary" type="button" onClick={start} disabled={starting}>{starting ? "Starting…" : "Start examination"}<ChevronRight size={15} /></button></div></div>}
       </Modal>
     </AppShell>
   );

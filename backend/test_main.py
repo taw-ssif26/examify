@@ -114,6 +114,305 @@ def mcq(answer="B", negative_marks=0.25):
     }
 
 
+def flex_config(**overrides):
+    config = {
+        "mode": "batch", "timing": "none", "batch_minutes": 0,
+        "question_seconds": 60, "question_order": "serial",
+        "option_order": "original", "count": 0, "answer_mode": "editable",
+        "feedback": "final", "negative_marking": True,
+    }
+    config.update(overrides)
+    return config
+
+
+def make_flex_collection(client, questions, config):
+    response = client.post("/api/collections", json={
+        "schema_version": "1.0", "title": "Flexible exam",
+        "questions": questions, "exam_config": config,
+    })
+    assert response.status_code == 200, response.text
+    return response.json()["id"]
+
+
+def start_flex_attempt(client, collection_id, config):
+    response = client.post("/api/attempts", json={
+        "collection_id": collection_id, "exam_config": config,
+    })
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_batch_exam_supports_references_subset_and_disabled_negative_marking(client_factory):
+    client = client_factory("batch-flex@example.com")
+    questions = [mcq(answer="B", negative_marks=0.5), mcq(answer="A", negative_marks=0.5)]
+    questions[0]["reference"] = "CTG Board 26"
+    config = flex_config(count=1, negative_marking=False)
+    collection_id = make_flex_collection(client, questions, config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    assert len(attempt["questions"]) == 1
+    assert attempt["questions"][0]["reference"] == "CTG Board 26"
+    assert "answer" not in attempt["questions"][0]
+    assert attempt["exam_config"]["negative_marking"] is False
+    url = f"/api/attempts/{attempt['id']}"
+    assert client.put(url + "/answer", json={"index": 0, "value": "A"}).status_code == 200
+    result = client.post(url + "/submit").json()
+    assert result["result"]["score"] == 0
+    assert result["result"]["rows"][0]["status"] == "incorrect"
+    assert result["questions"][0]["reference"] == "CTG Board 26"
+
+
+def test_sequential_submission_locks_answers_and_releases_only_submitted_feedback(client_factory):
+    client = client_factory("sequential-flex@example.com")
+    questions = [mcq(answer="B"), mcq(answer="A")]
+    config = flex_config(
+        mode="sequential", feedback="immediate", answer_mode="lock_on_answer",
+    )
+    collection_id = make_flex_collection(client, questions, config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    assert attempt["current_index"] == 0
+    url = f"/api/attempts/{attempt['id']}"
+    assert client.put(url + "/answer", json={"index": 0, "value": "A"}).status_code == 200
+    assert client.put(url + "/answer", json={"index": 0, "value": "B"}).status_code == 409
+    checked = client.post(url + "/questions/0/submit")
+    assert checked.status_code == 200, checked.text
+    data = checked.json()
+    assert data["current_index"] == 1
+    assert data["submitted"] == [0]
+    assert data["feedbacks"]["0"]["correct_answer"] == "N"
+    assert "answer" not in data["questions"][1]
+    assert client.put(url + "/answer", json={"index": 0, "value": "B"}).status_code == 409
+    finished = client.post(url + "/questions/1/submit").json()
+    assert finished["result"] is not None
+    assert finished["result"]["rows"][0]["status"] == "incorrect"
+
+
+def test_sequential_question_timer_automatically_submits_and_advances(client_factory):
+    client = client_factory("question-timer-flex@example.com")
+    config = flex_config(mode="sequential", timing="question", question_seconds=60)
+    collection_id = make_flex_collection(client, [mcq(), mcq(answer="A")], config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    url = f"/api/attempts/{attempt['id']}"
+    with main.Session(main.engine) as session:
+        stored = session.get(main.Attempt, attempt["id"])
+        progress = main.attempt_progress(stored)
+        progress["question_deadlines"]["0"] = main.time.time() - 1
+        stored.progress = progress
+        session.commit()
+    advanced = client.get(url)
+    assert advanced.status_code == 200, advanced.text
+    data = advanced.json()
+    assert data["result"] is None
+    assert data["current_index"] == 1
+    assert data["submitted"] == [0]
+    assert data["result"] is None
+    with main.Session(main.engine) as session:
+        stored = session.get(main.Attempt, attempt["id"])
+        progress = main.attempt_progress(stored)
+        progress["question_deadlines"]["1"] = main.time.time() - 1
+        stored.progress = progress
+        session.commit()
+    finished = client.get(url).json()
+    assert finished["result"] is not None
+    assert finished["result"]["rows"][0]["status"] == "unanswered"
+
+
+def test_batch_question_timers_expire_independently(client_factory):
+    client = client_factory("batch-question-timer@example.com")
+    config = flex_config(mode="batch", timing="question", feedback="immediate")
+    collection_id = make_flex_collection(client, [mcq(), mcq(answer="A")], config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    url = f"/api/attempts/{attempt['id']}"
+    with main.Session(main.engine) as session:
+        stored = session.get(main.Attempt, attempt["id"])
+        progress = main.attempt_progress(stored)
+        progress["question_deadlines"]["0"] = main.time.time() - 1
+        stored.progress = progress
+        session.commit()
+    data = client.get(url).json()
+    assert data["result"] is None
+    assert data["submitted"] == [0]
+    assert "0" in data["feedbacks"]
+    assert data["question_remaining"]["1"] > 0
+    assert client.post(url + "/submit").json()["result"] is not None
+
+
+def test_flexible_exam_rejects_incompatible_timer_configuration(client_factory):
+    client = client_factory("invalid-flex@example.com")
+    collection_id = make_flex_collection(client, [mcq()], flex_config())
+    response = client.post("/api/attempts", json={
+        "collection_id": collection_id,
+        "exam_config": flex_config(mode="classic", timing="question"),
+    })
+    assert response.status_code == 422
+    response = client.post("/api/attempts", json={
+        "collection_id": collection_id,
+        "exam_config": flex_config(timing="batch", batch_minutes=0),
+    })
+    assert response.status_code == 422
+
+
+def test_public_attempt_cannot_override_creator_exam_config(client_factory):
+    teacher = client_factory("config-teacher@example.com")
+    student = client_factory("config-student@example.com")
+    set_role("config-teacher@example.com", "teacher")
+    config = flex_config(mode="batch", question_order="serial")
+    questions = [mcq(), mcq(answer="A")]
+    questions[0]["question"] = "First serial question"
+    questions[1]["question"] = "Second serial question"
+    response = teacher.post("/api/collections", json={
+        "schema_version": "1.0", "title": "Creator controlled public exam",
+        "questions": questions, "exam_config": config,
+        "published": True, "visibility": "public",
+    })
+    assert response.status_code == 200, response.text
+    collection_id = response.json()["id"]
+    forbidden = student.post("/api/attempts", json={
+        "collection_id": collection_id,
+        "exam_config": flex_config(mode="sequential"),
+    })
+    assert forbidden.status_code == 403
+    started = student.post("/api/attempts", json={"collection_id": collection_id})
+    assert started.status_code == 200, started.text
+    assert started.json()["exam_config"]["mode"] == "batch"
+    assert [question["question"] for question in started.json()["questions"]] == [
+        "First serial question", "Second serial question",
+    ]
+
+
+def test_one_and_all_supports_both_views_without_early_finalization(client_factory):
+    client = client_factory("one-and-all-flex@example.com")
+    questions = [mcq(answer="B", negative_marks=0), mcq(answer="A", negative_marks=0)]
+    config = flex_config(mode="one_and_all", feedback="immediate")
+    collection_id = make_flex_collection(client, questions, config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    assert attempt["exam_config"]["mode"] == "one_and_all"
+    url = f"/api/attempts/{attempt['id']}"
+
+    # The scrolling view can answer a later question before the single-view
+    # current question is checked. Both views use the same answer snapshot.
+    assert client.put(url + "/answer", json={"index": 1, "value": "A"}).status_code == 200
+    assert client.put(url + "/answer", json={"index": 0, "value": "B"}).status_code == 200
+    first_check = client.post(url + "/questions/0/submit")
+    assert first_check.status_code == 200, first_check.text
+    data = first_check.json()
+    assert data["result"] is None
+    assert data["submitted"] == [0]
+    assert data["answers"]["1"] == "A"
+    assert data["feedbacks"]["0"]["status"] == "correct"
+    assert "1" not in data["feedbacks"]
+
+    second_check = client.post(url + "/questions/1/submit").json()
+    assert second_check["result"] is None
+    assert second_check["submitted"] == [0, 1]
+    assert client.put(url + "/answer", json={"index": 0, "value": "A"}).status_code == 409
+    finished = client.post(url + "/submit").json()
+    assert finished["result"]["score"] == 2
+    assert [row["status"] for row in finished["result"]["rows"]] == ["correct", "correct"]
+
+
+def test_batch_question_checks_do_not_finalize_exam(client_factory):
+    client = client_factory("batch-final-submission@example.com")
+    config = flex_config(mode="batch", feedback="immediate")
+    collection_id = make_flex_collection(client, [mcq(answer="B"), mcq(answer="A")], config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    url = f"/api/attempts/{attempt['id']}"
+    assert client.put(url + "/answer", json={"index": 0, "value": "B"}).status_code == 200
+    assert client.put(url + "/answer", json={"index": 1, "value": "A"}).status_code == 200
+    assert client.post(url + "/questions/0/submit").json()["result"] is None
+    checked_all = client.post(url + "/questions/1/submit").json()
+    assert checked_all["result"] is None
+    assert checked_all["submitted"] == [0, 1]
+    assert client.post(url + "/submit").json()["result"]["score"] == 2
+
+
+def test_one_and_all_question_timers_expire_independently(client_factory):
+    client = client_factory("one-and-all-timer@example.com")
+    config = flex_config(mode="one_and_all", timing="question", question_seconds=60, feedback="immediate")
+    collection_id = make_flex_collection(client, [mcq(), mcq(answer="A")], config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    assert set(attempt["question_remaining"]) == {"0", "1"}
+    url = f"/api/attempts/{attempt['id']}"
+    with main.Session(main.engine) as session:
+        stored = session.get(main.Attempt, attempt["id"])
+        progress = main.attempt_progress(stored)
+        progress["question_deadlines"]["0"] = main.time.time() - 1
+        stored.progress = progress
+        session.commit()
+    data = client.get(url).json()
+    assert data["result"] is None
+    assert data["submitted"] == [0]
+    assert "0" not in data["question_remaining"]
+    assert data["question_remaining"]["1"] > 0
+    assert data["feedbacks"]["0"]["status"] == "unanswered"
+    assert client.post(url + "/submit").json()["result"] is not None
+
+
+def test_editable_answers_can_switch_before_submission(client_factory):
+    client = client_factory("editable-switch@example.com")
+    config = flex_config(mode="batch", answer_mode="editable", feedback="final")
+    collection_id = make_flex_collection(client, [mcq(answer="B", negative_marks=0)], config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    url = f"/api/attempts/{attempt['id']}"
+    assert client.put(url + "/answer", json={"index": 0, "value": "A"}).status_code == 200
+    assert client.put(url + "/answer", json={"index": 0, "value": "B"}).status_code == 200
+    assert client.get(url).json()["answers"]["0"] == "B"
+    assert client.post(url + "/submit").json()["result"]["score"] == 1
+
+
+def test_lock_on_answer_leaves_text_editable_until_submission(client_factory):
+    client = client_factory("text-lock-on-answer@example.com")
+    question = mcq(answer="B")
+    question.update({"type": "text", "options": [], "answer": "expected", "answer_mode": "lock_on_answer"})
+    config = flex_config(mode="batch", answer_mode="lock_on_answer")
+    collection_id = make_flex_collection(client, [question], config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    url = f"/api/attempts/{attempt['id']}"
+    assert client.put(url + "/answer", json={"index": 0, "value": "draft"}).status_code == 200
+    assert client.put(url + "/answer", json={"index": 0, "value": "expected"}).status_code == 200
+    assert client.get(url).json()["answers"]["0"] == "expected"
+    assert client.post(url + "/submit").json()["result"]["score"] == 1
+
+
+def test_final_only_feedback_and_serial_subset(client_factory):
+    client = client_factory("final-feedback-subset@example.com")
+    questions = [mcq(answer="B"), mcq(answer="A")]
+    questions[0]["question"] = "First serial question"
+    questions[0]["explanation"] = "This explanation must stay hidden."
+    questions[1]["question"] = "Second serial question"
+    config = flex_config(mode="batch", feedback="final", count=1, question_order="serial")
+    collection_id = make_flex_collection(client, questions, config)
+    attempt = start_flex_attempt(client, collection_id, config)
+    assert [question["question"] for question in attempt["questions"]] == ["First serial question"]
+    assert "answer" not in attempt["questions"][0]
+    assert "explanation" not in attempt["questions"][0]
+    assert attempt["feedbacks"] == {}
+    url = f"/api/attempts/{attempt['id']}"
+    assert client.put(url + "/answer", json={"index": 0, "value": "B"}).status_code == 200
+    checked = client.post(url + "/questions/0/submit").json()
+    assert checked["result"] is None
+    assert checked["feedbacks"] == {}
+    assert "answer" not in checked["questions"][0]
+    finished = client.post(url + "/submit").json()
+    assert finished["result"]["score"] == 1
+    assert finished["questions"][0]["answer"] == "B"
+    assert finished["questions"][0]["explanation"] == "This explanation must stay hidden."
+
+
+def test_random_question_order_is_captured_in_attempt_snapshot(client_factory, monkeypatch):
+    client = client_factory("random-order-snapshot@example.com")
+    questions = [mcq(answer="B"), mcq(answer="A"), mcq(answer="B")]
+    for index, question in enumerate(questions):
+        question["question"] = f"Question {index}"
+    config = flex_config(mode="batch", question_order="random", option_order="original")
+    collection_id = make_flex_collection(client, questions, config)
+    monkeypatch.setattr(main.random, "shuffle", lambda values: values.reverse())
+    attempt = start_flex_attempt(client, collection_id, config)
+    assert [question["question"] for question in attempt["questions"]] == [
+        "Question 2", "Question 1", "Question 0",
+    ]
+    assert attempt["exam_config"]["question_order"] == "random"
+
+
 def test_flow(client_factory, link_sink):
     client = client_factory("a@example.com")
     collection_id = make_collection(client, "Physics", [mcq()])
@@ -675,7 +974,7 @@ def test_alembic_upgrades_oldest_legacy_schema_without_data_loss(tmp_path):
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT email FROM users").fetchall() == [("oldest@example.com",)]
         assert connection.execute("SELECT title, visibility FROM collections").fetchall() == [("Legacy collection", "private")]
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "001_production_schema"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "002_flexible_exams"
     refused = subprocess.run(
         [sys.executable, "-m", "alembic", "downgrade", "base"],
         cwd=Path(__file__).parent, env=environment, capture_output=True, text=True,
@@ -694,6 +993,34 @@ def test_alembic_upgrades_oldest_legacy_schema_without_data_loss(tmp_path):
             cwd=Path(__file__).parent, env=empty_environment, capture_output=True, text=True,
         )
         assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_flexible_exam_migration_upgrades_previous_revision(tmp_path):
+    database = tmp_path / "previous-production.db"
+    with sqlite3.connect(database) as connection:
+        connection.executescript("""
+            CREATE TABLE collections (id INTEGER PRIMARY KEY, owner INTEGER, title VARCHAR NOT NULL, questions JSON NOT NULL);
+            CREATE TABLE attempts (id INTEGER PRIMARY KEY, owner INTEGER, title VARCHAR NOT NULL, snapshot JSON NOT NULL, answers JSON, deadline FLOAT, result JSON);
+            CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL);
+            INSERT INTO alembic_version VALUES ('001_production_schema');
+            INSERT INTO collections VALUES (1, 1, 'Existing collection', '[]');
+            INSERT INTO attempts VALUES (1, 1, 'Existing collection', '[]', '{}', NULL, NULL);
+        """)
+    environment = os.environ.copy()
+    environment.update({"DATABASE_URL": f"sqlite:///{database}", "APP_ENV": "development", "EKJAM_SKIP_CREATE_ALL": "1"})
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=Path(__file__).parent, env=environment, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    with sqlite3.connect(database) as connection:
+        collection_columns = {row[1] for row in connection.execute("PRAGMA table_info(collections)")}
+        attempt_columns = {row[1] for row in connection.execute("PRAGMA table_info(attempts)")}
+        assert {"exam_config"} <= collection_columns
+        assert {"exam_config", "progress"} <= attempt_columns
+        assert connection.execute("SELECT exam_config FROM collections").fetchone()[0] == "{}"
+        assert connection.execute("SELECT exam_config, progress FROM attempts").fetchone() == ("{}", "{}")
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "002_flexible_exams"
 
 
 def test_bootstrap_inspection_never_creates_missing_schema(tmp_path):
