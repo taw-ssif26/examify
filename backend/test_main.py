@@ -974,7 +974,8 @@ def test_alembic_upgrades_oldest_legacy_schema_without_data_loss(tmp_path):
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT email FROM users").fetchall() == [("oldest@example.com",)]
         assert connection.execute("SELECT title, visibility FROM collections").fetchall() == [("Legacy collection", "private")]
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "002_flexible_exams"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "003_question_banks"
+        assert connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='question_bank_entries'").fetchone() is not None
     refused = subprocess.run(
         [sys.executable, "-m", "alembic", "downgrade", "base"],
         cwd=Path(__file__).parent, env=environment, capture_output=True, text=True,
@@ -1020,7 +1021,8 @@ def test_flexible_exam_migration_upgrades_previous_revision(tmp_path):
         assert {"exam_config", "progress"} <= attempt_columns
         assert connection.execute("SELECT exam_config FROM collections").fetchone()[0] == "{}"
         assert connection.execute("SELECT exam_config, progress FROM attempts").fetchone() == ("{}", "{}")
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "002_flexible_exams"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "003_question_banks"
+        assert connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='question_bank_entries'").fetchone() is not None
 
 
 def test_bootstrap_inspection_never_creates_missing_schema(tmp_path):
@@ -1316,3 +1318,139 @@ def test_google_authorization_url_is_credential_driven(monkeypatch):
         assert "state=" in response.json()["authorization_url"]
     finally:
         client.close()
+
+
+def test_public_practice_filters_attempt_and_answer_privacy(client_factory):
+    client = client_factory("practice-student@example.com")
+    with main.Session(main.engine) as session:
+        session.add_all([
+            main.QuestionBankEntry(
+                exam="Medical Admission", year=2025, subject="Physics", topic="Heat and thermodynamics",
+                question="Which unit measures heat?", options=[{"id": "A", "text": "Joule"}, {"id": "B", "text": "Watt"}],
+                answer="A", explanation="Private explanation", status="public", source="test", source_row=1,
+            ),
+            main.QuestionBankEntry(
+                exam="Medical Admission", year=2024, subject="Chemistry", topic="Physical chemistry",
+                question="Another year", options=[{"id": "A", "text": "One"}, {"id": "B", "text": "Two"}],
+                answer="B", status="public", source="test", source_row=2,
+            ),
+            main.QuestionBankEntry(
+                exam="MAT 26", year=2026, subject="Biology", topic="Cell biology",
+                question="Pending question", options=[{"id": "A", "text": "One"}, {"id": "B", "text": "Two"}],
+                answer="A", status="pending", source="community",
+            ),
+        ])
+        session.commit()
+    anonymous = TestClient(main.app)
+    try:
+        response = anonymous.get("/api/practice/questions?exam=Medical%20Admission&year=2025&subject=Physics")
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["pagination"]["total"] == 1
+        assert "answer" not in data["questions"][0]
+        assert "explanation" not in data["questions"][0]
+        assert anonymous.get("/api/practice/questions?exam=MAT%2026").json()["pagination"]["total"] == 0
+    finally:
+        anonymous.close()
+
+    started = client.post("/api/practice/attempts", json={
+        "exam": "Medical Admission", "year": 2025, "subject": "Physics", "count": 1, "shuffle": False,
+    })
+    assert started.status_code == 200, started.text
+    attempt = started.json()
+    assert attempt["collection_id"] is None
+    assert len(attempt["questions"]) == 1
+    assert "answer" not in attempt["questions"][0]
+    attempt_url = f"/api/attempts/{attempt['id']}"
+    assert client.put(attempt_url + "/answer", json={"index": 0, "value": "A"}).status_code == 200
+    finished = client.post(attempt_url + "/submit").json()
+    assert finished["result"]["score"] == 1
+    assert finished["questions"][0]["answer"] == "A"
+    client.close()
+
+
+def test_csv_import_flags_explicit_extraction_placeholders(tmp_path):
+    import csv
+    from import_questions import DEFAULT_SOURCE, LEGACY_SOURCE, convert_row, import_csv
+
+    row = {
+        "Year": "2025", "question": "Which unit measures heat?",
+        "option 1": "Joule", "option 2": "Watt", "option 3": "Newton", "option 4": "Pascal",
+        "answer": "a", "subject": "Unclassified", "topic": "Needs review",
+        "sub topic": "Insufficient subject-specific wording in extracted row",
+        "exact point": "", "type": "conceptual",
+    }
+    flagged = convert_row(row, 2, "Medical Admission", "csv:uploaded")
+    assert flagged["status"] == "review"
+    assert "Subject is unclassified" in flagged["review_note"]
+    assert "Topic needs review" in flagged["review_note"]
+    classified_row = {**row, "subject": "Physics", "topic": "Heat and thermodynamics", "sub topic": "Heat, temperature and gas laws"}
+    classified = convert_row(classified_row, 3, "Medical Admission", DEFAULT_SOURCE)
+    assert classified["status"] == "public"
+
+    path = tmp_path / "questions.csv"
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerows([row, classified_row])
+    assert import_csv(path) == {"public": 1, "review": 1, "skipped": 0}
+    with main.Session(main.engine) as session:
+        entries = session.scalars(main.select(main.QuestionBankEntry).order_by(main.QuestionBankEntry.source_row)).all()
+        assert [entry.status for entry in entries] == ["review", "public"]
+        # Simulate the earlier preview identifier and an accidentally public
+        # placeholder; the next import must reconcile it without duplicating.
+        entries[0].source = LEGACY_SOURCE
+        entries[0].status = "public"
+        entries[0].review_note = ""
+        session.commit()
+    assert import_csv(path) == {"public": 0, "review": 0, "skipped": 2}
+    with main.Session(main.engine) as session:
+        entries = session.scalars(main.select(main.QuestionBankEntry).order_by(main.QuestionBankEntry.source_row)).all()
+        assert len(entries) == 2
+        assert entries[0].source == DEFAULT_SOURCE
+        assert entries[0].status == "review"
+        assert "Topic needs review" in entries[0].review_note
+
+
+def test_student_contribution_is_public_only_after_admin_approval(client_factory):
+    student = client_factory("contributor@example.com")
+    reviewer = client_factory("reviewer@example.com")
+    set_role("reviewer@example.com", "admin")
+    payload = {
+        "exam": "MAT 26", "year": 2026, "subject": "Biology", "topic": "Cell and molecular biology",
+        "sub_topic": "Cell structure", "question": {**mcq(answer="A"), "topic": "Cell and molecular biology"},
+    }
+    response = student.post("/api/contributions", json=payload)
+    assert response.status_code == 200, response.text
+    entry_id = response.json()["id"]
+    assert response.json()["status"] == "pending"
+    assert student.get("/api/practice/questions?exam=MAT%2026").json()["pagination"]["total"] == 0
+
+    pending = reviewer.get("/api/admin/contributions?status=pending")
+    assert pending.status_code == 200, pending.text
+    assert [row["id"] for row in pending.json()["contributions"]] == [entry_id]
+    approved = reviewer.patch(f"/api/admin/contributions/{entry_id}", json={"action": "approve", "review_note": "Checked"})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "public"
+    public = student.get("/api/practice/questions?exam=MAT%2026")
+    assert public.json()["pagination"]["total"] == 1
+    assert "answer" not in public.json()["questions"][0]
+    assert "contributor_email" not in public.json()["questions"][0]
+    mine = student.get("/api/contributions/mine").json()["contributions"]
+    assert mine[0]["status"] == "public"
+
+    with main.Session(main.engine) as session:
+        invalid = main.QuestionBankEntry(
+            exam="Medical Admission", year=2025, subject="Unclassified", topic="Needs review",
+            question="Placeholder row", options=[{"id": "A", "text": "One"}, {"id": "B", "text": "Two"}],
+            answer="A", status="review", source="csv:uploaded", source_row=999,
+        )
+        session.add(invalid)
+        session.commit()
+        invalid_id = invalid.id
+    blocked = reviewer.patch(f"/api/admin/contributions/{invalid_id}", json={"action": "approve"})
+    assert blocked.status_code == 422
+    with main.Session(main.engine) as session:
+        assert session.get(main.QuestionBankEntry, invalid_id).status == "review"
+    student.close()
+    reviewer.close()

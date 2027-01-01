@@ -83,6 +83,16 @@ npm audit --omit=dev
 
 The backend suite includes authorization, scoring, timer, concurrency, account recovery, publishing, competition, analytics, privacy, pagination, OAuth configuration, and migration-safety regressions. The GitHub Actions workflow runs backend tests, a fresh migration, the frontend production build, and npm audit.
 
+## Public question-bank CSV import
+
+After applying the migrations, import the included upload from `backend`:
+
+```bash
+../.venv/bin/python import_questions.py
+```
+
+The whole upload is treated as one bank-level **Medical Admission** collection; the CSV has no per-row exam-name or provenance column, so the importer does not infer them. Valid, classified MCQs become public. Malformed rows, missing metadata or years, and explicit extraction placeholders remain in the admin review queue. The import is idempotent per CSV row and reconciles rows owned by the importer without overwriting explicit moderator decisions. Repeat the command after correcting the upload or applying a new importer version; it will not duplicate existing rows.
+
 ## Roles and permissions
 
 | Role | Capabilities |

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -17,14 +17,14 @@ import {
   Database,
   GraduationCap,
   Layers3,
-  Menu,
   Settings2,
   ShieldCheck,
   Trophy,
   Users,
-  X,
 } from "lucide-react";
 import Brand, { BrandMark } from "@/components/Brand";
+import Navigation from "@/components/Navigation";
+import HomePractice from "@/components/HomePractice";
 import { Modal, NewYearBanner, Reveal, SectionHeading } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
@@ -136,9 +136,10 @@ function Hero({ reduceMotion }) {
         <motion.div className="hero-mark" {...enter(0.15, 12)}><BrandMark size={42} /></motion.div>
         <motion.div className="eyebrow hero-eyebrow" {...enter(0.28)}><span />THE NEXT STANDARD OF EXAMINATION</motion.div>
         <motion.h1 {...enter(0.38, 30)}>Knowledge is power.<br /><em>Mastery is everything.</em></motion.h1>
-        <motion.p className="hero-copy" {...enter(0.52)}>An intelligent examination ecosystem built for those who refuse to settle for ordinary preparation.</motion.p>
+        <motion.p className="hero-copy" {...enter(0.52)}>EKJAM brings previous-year medical and admission question banks, flexible practice by subject, topic, or year, and a community-powered question bank into one intelligent examination ecosystem.</motion.p>
         <motion.div className="hero-actions" {...enter(0.64)}>
-          <Link className="button button-primary" href="/dashboard">Enter EKJAM <ArrowUpRight size={17} /></Link>
+          <Link className="button button-primary" href="/practice">Practice questions <ArrowUpRight size={17} /></Link>
+          <Link className="button button-outline" href="/contribute">Contribute a question</Link>
           <a className="button button-ghost" href="#experience">Explore the Platform <ChevronDown size={16} /></a>
         </motion.div>
         <motion.div className="hero-trust" {...enter(0.78, 14)}>
@@ -150,73 +151,6 @@ function Hero({ reduceMotion }) {
       <a className="scroll-cue" href="#platform-stats" aria-label="SCROLL TO DISCOVER — platform statistics"><span>SCROLL TO DISCOVER</span><i /></a>
       <div className="hero-coordinates" aria-hidden="true">23.8°N / 90.4°E<br />KNOWLEDGE / DISCIPLINE / MASTERY</div>
     </section>
-  );
-}
-
-function Navigation({ menuOpen, setMenuOpen, scrolled }) {
-  const menuButtonRef = useRef(null);
-  const mobileCloseRef = useRef(null);
-  const wasMenuOpen = useRef(false);
-  useEffect(() => {
-    if (menuOpen && !wasMenuOpen.current) mobileCloseRef.current?.focus();
-    if (!menuOpen && wasMenuOpen.current) menuButtonRef.current?.focus();
-    wasMenuOpen.current = menuOpen;
-  }, [menuOpen]);
-  const links = [
-    { label: "Explore", href: "#experience" },
-    { label: "Examinations", href: "#examinations" },
-    { label: "Question Bank", href: "/question-bank" },
-    { label: "Leaderboards", href: "/leaderboard" },
-    { label: "About", href: "#about" },
-  ];
-  const trapMobileMenu = (event) => {
-    if (event.key !== "Tab") return;
-    const items = Array.from(event.currentTarget.querySelectorAll('a[href], button:not([disabled])'));
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-  return (
-    <>
-      <header className={`site-nav ${scrolled ? "is-scrolled" : ""}`} aria-hidden={menuOpen || undefined} inert={menuOpen || undefined}>
-        <div className="nav-inner">
-          <Link href="/" className="nav-brand"><Brand /></Link>
-          <nav className="desktop-nav" aria-label="Main navigation">
-            {links.map((link) => <a key={link.label} href={link.href}>{link.label}</a>)}
-          </nav>
-          <div className="nav-actions">
-            <Link className="nav-login" href="/login">Log In</Link>
-            <Link className="button button-small button-outline" href="/register">Get Started <ArrowUpRight size={14} /></Link>
-          </div>
-          <button ref={menuButtonRef} className="menu-toggle" type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen}>
-            {menuOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
-        </div>
-      </header>
-      <AnimatePresence>
-        {menuOpen && (
-          <motion.div className="mobile-menu" role="dialog" aria-modal="true" aria-label="Navigation menu" onKeyDown={trapMobileMenu} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-            <div className="mobile-menu-top"><Brand /><button ref={mobileCloseRef} className="icon-button" type="button" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={22} /></button></div>
-            <nav aria-label="Mobile navigation">
-              {links.map((link, index) => (
-                <motion.a key={link.label} href={link.href} onClick={() => setMenuOpen(false)} initial={{ opacity: 0, x: -18 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.05 }}>
-                  <span>0{index + 1}</span>{link.label}<ArrowUpRight size={19} />
-                </motion.a>
-              ))}
-            </nav>
-            <div className="mobile-menu-actions"><Link className="button button-primary" href="/register">Get Started <ArrowRight size={16} /></Link><Link className="button button-ghost" href="/login">Log In</Link></div>
-            <div className="mobile-menu-foot">KNOWLEDGE IS POWER. MASTERY IS EVERYTHING.</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
   );
 }
 
@@ -315,8 +249,6 @@ function Footer() {
 }
 
 export default function LandingPage() {
-  const [scrolled, setScrolled] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [stats, setStats] = useState(null);
   const [statsError, setStatsError] = useState("");
@@ -326,12 +258,8 @@ export default function LandingPage() {
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 28);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
     const verify = new URLSearchParams(window.location.search).get("verify");
     if (verify) window.location.replace(`/login?verify=${encodeURIComponent(verify)}`);
-    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   useEffect(() => {
@@ -352,14 +280,9 @@ export default function LandingPage() {
     return () => { active = false; };
   }, []);
 
-  useEffect(() => {
-    document.body.style.overflow = menuOpen ? "hidden" : "";
-    return () => { document.body.style.overflow = ""; };
-  }, [menuOpen]);
-
   return (
     <main className="landing-page">
-      <Navigation menuOpen={menuOpen} setMenuOpen={setMenuOpen} scrolled={scrolled} />
+      <Navigation variant="landing" />
       <NewYearBanner />
       <Hero reduceMotion={reduceMotion} />
       <section className="stats-section" id="platform-stats">
@@ -374,6 +297,7 @@ export default function LandingPage() {
           {statsError && <p className="stats-note">Live metrics are unavailable right now. No placeholder statistics are shown.</p>}
         </div>
       </section>
+      <HomePractice />
       <Experience />
       {catalogError && <p className="stats-note">{catalogError} Live catalog content is unavailable right now.</p>}
       <ExaminationShowcase onSelect={setSelectedTemplate} templates={templates} />

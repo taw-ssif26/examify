@@ -135,6 +135,31 @@ class Collection(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
+class QuestionBankEntry(Base):
+    """Public practice questions and community submissions awaiting review."""
+    __tablename__ = "question_bank_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exam: Mapped[str] = mapped_column(String(160), index=True, nullable=False)
+    year: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    subject: Mapped[str] = mapped_column(String(120), default="General", index=True, nullable=False)
+    topic: Mapped[str] = mapped_column(String(160), default="General", index=True, nullable=False)
+    sub_topic: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    options: Mapped[list] = mapped_column(JSON, nullable=False)
+    answer: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    question_kind: Mapped[str] = mapped_column(String(60), default="mcq", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True, nullable=False)
+    source: Mapped[str] = mapped_column(String(100), default="community", nullable=False)
+    source_row: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    contributor: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    review_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+    __table_args__ = (UniqueConstraint("source", "source_row", name="uq_question_bank_source_row"),)
+
+
 class Attempt(Base):
     __tablename__ = "attempts"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -831,6 +856,38 @@ class Import(BaseModel):
     def clean_description(cls, value):
         return value.strip()
 
+class ContributionInput(BaseModel):
+    exam: str = Field(min_length=1, max_length=160)
+    year: int = Field(ge=1900, le=2100)
+    subject: str = Field(min_length=1, max_length=120)
+    topic: str = Field(min_length=1, max_length=160)
+    sub_topic: str = Field(default="", max_length=300)
+    question: Question
+
+    @field_validator("exam", "subject", "topic", "sub_topic")
+    @classmethod
+    def clean_contribution_metadata(cls, value):
+        return value.strip()
+
+    @model_validator(mode="after")
+    def check_contribution(self):
+        if self.question.type != "mcq":
+            raise ValueError("Community contributions currently accept MCQ questions")
+        if not self.exam or not self.subject or not self.topic:
+            raise ValueError("Exam, subject, and topic are required")
+        return self
+
+
+class ContributionReview(BaseModel):
+    action: Literal["approve", "reject"]
+    review_note: str = Field(default="", max_length=1000)
+
+    @field_validator("review_note")
+    @classmethod
+    def clean_review_note(cls, value):
+        return value.strip()
+
+
 def can_publish(u: User, s: Session):
     # Role rows are not sufficient when verification has been revoked.
     return u.verified and role_for(u, s) in STAFF_ROLES
@@ -1276,9 +1333,10 @@ def stats(s: Session = Depends(db)):
     examinations = s.scalar(select(func.count(Collection.id))) or 0
     completed_attempts = s.scalar(select(func.count(Attempt.id)).where(Attempt.result.is_not(None))) or 0
     students = s.scalar(select(func.count(User.id)).where(User.verified == True)) or 0  # noqa: E712
+    practice_questions = s.scalar(select(func.count(QuestionBankEntry.id)).where(QuestionBankEntry.status == "public")) or 0  # noqa: E712
     return {
         "examinations": examinations,
-        "questions": collection_question_total(s),
+        "questions": collection_question_total(s) + practice_questions,
         "students": students,
         "attempts": completed_attempts,
     }
@@ -1607,7 +1665,7 @@ def load(id, u, s):
 
 PUBLIC_QUESTION_FIELDS = {
     "type", "question", "options", "topic", "marks", "negative_marks",
-    "reference", "time_seconds", "answer_mode",
+    "reference", "time_seconds", "answer_mode", "exam", "year", "subject", "sub_topic",
 }
 
 
@@ -1672,6 +1730,18 @@ class Start(BaseModel):
     minutes: int | None = Field(default=None, ge=0, le=600)
     shuffle: bool | None = None
     exam_config: ExamConfig | None = None
+
+
+class PracticeStart(BaseModel):
+    exam: str | None = None
+    subject: str | None = None
+    topic: str | None = None
+    year: int | None = Field(default=None, ge=1900, le=2100)
+    q: str = ""
+    count: int = Field(default=20, ge=1, le=500)
+    minutes: int = Field(default=0, ge=0, le=600)
+    shuffle: bool = True
+
 
 def utc_timestamp(value):
     if value is None:
@@ -1798,6 +1868,289 @@ def submit(id: int, u: User = Depends(me), s: Session = Depends(db)):
         mark_completed(a)
         s.commit()
     return view(a)
+
+
+# ---------------------------------------------------------------------------
+# Public question banks, filtered practice, and community contributions
+# ---------------------------------------------------------------------------
+
+def practice_conditions(exam=None, subject=None, topic=None, year=None, q=""):
+    conditions = [QuestionBankEntry.status == "public"]  # noqa: E712
+    if exam and exam != "All":
+        conditions.append(QuestionBankEntry.exam == exam)
+    if subject and subject != "All":
+        conditions.append(QuestionBankEntry.subject == subject)
+    if topic and topic != "All":
+        conditions.append(QuestionBankEntry.topic == topic)
+    if year is not None:
+        conditions.append(QuestionBankEntry.year == year)
+    if q.strip():
+        term = f"%{q.strip()}%"
+        conditions.append(or_(
+            QuestionBankEntry.question.ilike(term),
+            QuestionBankEntry.exam.ilike(term),
+            QuestionBankEntry.subject.ilike(term),
+            QuestionBankEntry.topic.ilike(term),
+            QuestionBankEntry.sub_topic.ilike(term),
+            QuestionBankEntry.reference.ilike(term),
+        ))
+    return conditions
+
+
+def practice_facets(s: Session):
+    public = [QuestionBankEntry.status == "public"]  # noqa: E712
+    exams = s.scalars(select(QuestionBankEntry.exam).where(*public).distinct()).all()
+    subjects = s.scalars(select(QuestionBankEntry.subject).where(*public).distinct()).all()
+    topics = s.scalars(select(QuestionBankEntry.topic).where(*public).distinct()).all()
+    years = s.scalars(select(QuestionBankEntry.year).where(*public, QuestionBankEntry.year.is_not(None)).distinct()).all()
+    return {
+        "exams": sorted((value for value in exams if value), key=str.casefold),
+        "subjects": sorted((value for value in subjects if value), key=str.casefold),
+        "topics": sorted((value for value in topics if value), key=str.casefold),
+        "years": sorted((int(value) for value in years if value is not None), reverse=True),
+    }
+
+
+def practice_bank_rows(s: Session):
+    rows = s.execute(
+        select(
+            QuestionBankEntry.exam,
+            func.count(QuestionBankEntry.id),
+            func.min(QuestionBankEntry.year),
+            func.max(QuestionBankEntry.year),
+        )
+        .where(QuestionBankEntry.status == "public")  # noqa: E712
+        .group_by(QuestionBankEntry.exam)
+        .order_by(QuestionBankEntry.exam)
+    ).all()
+    return [{
+        "exam": exam,
+        "count": int(count or 0),
+        "year_min": int(year_min) if year_min is not None else None,
+        "year_max": int(year_max) if year_max is not None else None,
+    } for exam, count, year_min, year_max in rows]
+
+
+def bank_entry_view(entry, s: Session, include_answer=False):
+    data = {
+        "id": entry.id,
+        "exam": entry.exam,
+        "year": entry.year,
+        "subject": entry.subject,
+        "topic": entry.topic,
+        "sub_topic": entry.sub_topic,
+        "question": entry.question,
+        "options": entry.options or [],
+        "question_kind": entry.question_kind,
+        "reference": entry.reference,
+        "status": entry.status,
+        "review_note": entry.review_note,
+        "created_at": entry.created_at.isoformat() if entry.created_at else None,
+    }
+    if include_answer:
+        contributor = s.get(User, entry.contributor) if entry.contributor else None
+        data.update({
+            "answer": entry.answer,
+            "explanation": entry.explanation,
+            "contributor_email": contributor.email if contributor else ("CSV import" if entry.source.startswith("csv:") else None),
+        })
+    return data
+
+
+@app.get("/api/practice/banks")
+def practice_banks(s: Session = Depends(db)):
+    """Public bank summaries and facets for the home and practice browsers."""
+    return {"banks": practice_bank_rows(s), "facets": practice_facets(s)}
+
+
+@app.get("/api/practice/questions")
+def practice_questions(
+    exam: str | None = None,
+    subject: str | None = None,
+    topic: str | None = None,
+    year: int | None = Query(default=None, ge=1900, le=2100),
+    q: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(12, ge=1, le=50),
+    s: Session = Depends(db),
+):
+    conditions = practice_conditions(exam, subject, topic, year, q)
+    total = s.scalar(select(func.count(QuestionBankEntry.id)).where(*conditions)) or 0
+    rows = s.scalars(
+        select(QuestionBankEntry)
+        .where(*conditions)
+        .order_by(QuestionBankEntry.year.desc(), QuestionBankEntry.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "questions": [bank_entry_view(row, s) for row in rows],
+        "pagination": pagination_metadata(total, page, page_size),
+        "facets": practice_facets(s),
+    }
+
+
+@app.post("/api/practice/attempts")
+def start_practice(data: PracticeStart, u: User = Depends(me), s: Session = Depends(db)):
+    """Create a normal server-scored attempt from any combination of public filters."""
+    if not u.verified:
+        raise HTTPException(403, "Verify your account before starting practice")
+    conditions = practice_conditions(data.exam, data.subject, data.topic, data.year, data.q)
+    rows = s.scalars(select(QuestionBankEntry).where(*conditions)).all()
+    if not rows:
+        raise HTTPException(422, "No public questions match these filters")
+    if data.shuffle:
+        random.shuffle(rows)
+    else:
+        rows.sort(key=lambda row: (row.year or 0, row.id), reverse=True)
+    rows = rows[:data.count]
+    snapshot = [{
+        "type": "mcq",
+        "question": row.question,
+        "options": row.options or [],
+        "answer": row.answer,
+        "accepted": [],
+        "tolerance": 0,
+        "explanation": row.explanation or "",
+        "reference": row.reference or (f"{row.exam} · {row.year}" if row.year else row.exam),
+        "topic": row.topic or row.subject or "General",
+        "marks": 1,
+        "negative_marks": 0,
+        "answer_mode": "editable",
+        "exam": row.exam,
+        "year": row.year,
+        "subject": row.subject,
+        "sub_topic": row.sub_topic,
+    } for row in rows]
+    config = ExamConfig(
+        mode="batch",
+        timing="batch" if data.minutes else "none",
+        batch_minutes=data.minutes,
+        question_order="random" if data.shuffle else "serial",
+        option_order="original",
+        count=len(snapshot),
+        answer_mode="editable",
+        feedback="final",
+        negative_marking=False,
+    )
+    now = time.time()
+    attempt = Attempt(
+        owner=u.id,
+        collection_id=None,
+        title=f"Practice · {data.exam or 'Overall'}",
+        snapshot=snapshot,
+        answers={},
+        started_at=datetime.now(timezone.utc),
+        deadline=now + data.minutes * 60 if data.minutes else None,
+        exam_config=config.model_dump(),
+        progress=new_exam_progress(),
+    )
+    s.add(attempt)
+    s.commit()
+    return view(attempt)
+
+
+@app.post("/api/contributions")
+def create_contribution(data: ContributionInput, u: User = Depends(me), s: Session = Depends(db)):
+    if not u.verified:
+        raise HTTPException(403, "Verify your account before contributing")
+    question = data.question.model_dump()
+    entry = QuestionBankEntry(
+        exam=data.exam.strip(),
+        year=data.year,
+        subject=data.subject.strip(),
+        topic=data.topic.strip(),
+        sub_topic=data.sub_topic.strip() or None,
+        question=question["question"],
+        options=question["options"],
+        answer=question["answer"],
+        explanation=question.get("explanation") or "",
+        reference=question.get("reference"),
+        question_kind="community",
+        status="pending",
+        source="community",
+        contributor=u.id,
+        review_note="Awaiting moderator review",
+    )
+    s.add(entry)
+    s.commit()
+    return {"id": entry.id, "status": entry.status, "message": "Question submitted for moderator review."}
+
+
+@app.get("/api/contributions/mine")
+def my_contributions(u: User = Depends(me), s: Session = Depends(db)):
+    rows = s.scalars(
+        select(QuestionBankEntry)
+        .where(QuestionBankEntry.contributor == u.id)
+        .order_by(QuestionBankEntry.id.desc())
+    ).all()
+    return {"contributions": [bank_entry_view(row, s, include_answer=True) for row in rows]}
+
+
+@app.get("/api/admin/contributions")
+def admin_contributions(
+    status: str = "pending",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    u: User = Depends(require_admin),
+    s: Session = Depends(db),
+):
+    if status != "all" and status not in {"pending", "review", "public", "rejected"}:
+        raise HTTPException(422, "Unknown contribution status")
+    conditions = [] if status == "all" else [QuestionBankEntry.status == status]
+    total = s.scalar(select(func.count(QuestionBankEntry.id)).where(*conditions)) or 0
+    rows = s.scalars(
+        select(QuestionBankEntry)
+        .where(*conditions)
+        .order_by(QuestionBankEntry.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "contributions": [bank_entry_view(row, s, include_answer=True) for row in rows],
+        "pagination": pagination_metadata(total, page, page_size),
+    }
+
+
+@app.patch("/api/admin/contributions/{entry_id}")
+def review_contribution(entry_id: int, data: ContributionReview, u: User = Depends(require_admin), s: Session = Depends(db)):
+    entry = s.get(QuestionBankEntry, entry_id)
+    if not entry:
+        raise HTTPException(404, "Contribution not found")
+    if data.action == "approve":
+        exam = (entry.exam or "").strip()
+        subject = (entry.subject or "").strip()
+        topic = (entry.topic or "").strip()
+        if not exam or not subject or not topic:
+            raise HTTPException(422, "Complete the exam, subject, and topic before approval")
+        if subject.casefold() == "unclassified" or topic.casefold() == "needs review":
+            raise HTTPException(422, "Classify the subject and topic before approval")
+        if entry.year is None:
+            raise HTTPException(422, "A valid exam year is required before approval")
+        try:
+            Question.model_validate({
+                "type": "mcq",
+                "question": entry.question,
+                "options": entry.options or [],
+                "answer": entry.answer,
+                "accepted": [],
+                "tolerance": 0,
+                "explanation": entry.explanation or "",
+                "reference": entry.reference,
+                "topic": entry.topic or entry.subject or "General",
+                "marks": 1,
+                "negative_marks": 0,
+            })
+        except Exception as exc:
+            raise HTTPException(422, f"This row needs correction before approval: {exc}") from exc
+        entry.status = "public"
+        entry.review_note = data.review_note or "Approved by moderator"
+    else:
+        entry.status = "rejected"
+        entry.review_note = data.review_note or "Rejected by moderator"
+    entry.updated_at = datetime.now(timezone.utc)
+    s.commit()
+    return bank_entry_view(entry, s, include_answer=True)
 
 
 # ---------------------------------------------------------------------------

@@ -2,29 +2,31 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   BarChart3,
   BookOpen,
   FolderOpen,
   Home,
   LayoutGrid,
-  LogOut,
+  Plus,
   Search,
-  Settings,
   ShieldCheck,
   Trophy,
   UserRound,
 } from "lucide-react";
 import Brand from "@/components/Brand";
+import Navigation from "@/components/Navigation";
 import { DataSkeleton, NewYearBanner } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
 const navItems = [
   { label: "Overview", href: "/dashboard", icon: Home },
+  { label: "Practice questions", href: "/practice", icon: BookOpen },
   { label: "Explore Examinations", href: "/exams", icon: LayoutGrid },
   { label: "My Examinations", href: "/exams?view=mine", icon: BookOpen },
   { label: "Question Bank", href: "/question-bank", icon: FolderOpen },
+  { label: "Contribute a question", href: "/contribute", icon: Plus },
   { label: "Templates", href: "/templates", icon: LayoutGrid },
   { label: "Competitions", href: "/leaderboard", icon: Trophy },
   { label: "Leaderboard", href: "/leaderboard?view=rankings", icon: BarChart3 },
@@ -54,19 +56,17 @@ function PublicShell({ title, children }) {
   return (
     <div className="public-workspace">
       <NewYearBanner />
-      <header className="public-workspace-nav"><Link href="/"><Brand compact /></Link><nav aria-label="Public workspace navigation"><Link href="/catalog">Exams</Link><Link href="/templates">Templates</Link><Link href="/leaderboard">Competitions</Link><Link href="/login">Log In</Link><Link className="button button-small button-outline" href="/register">Get Started</Link></nav></header>
+      <Navigation variant="public" />
       <main className="app-content public-content"><div className="public-workspace-label">{title} / EKJAM</div>{children}</main>
     </div>
   );
 }
 
 export default function AppShell({ children, title = "Workspace", allowAnonymous = false }) {
-  const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState(null);
   const [accessError, setAccessError] = useState(null);
   const [query, setQuery] = useState("");
-  const [searchString, setSearchString] = useState("");
   const [loading, setLoading] = useState(true);
 
   const loadUser = async () => {
@@ -81,10 +81,7 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
     }
   };
 
-  useEffect(() => {
-    loadUser();
-    setSearchString(window.location.search);
-  }, []);
+  useEffect(() => { loadUser(); }, []);
 
   const signOut = async () => {
     try { await api("logout", {}); } catch { /* Clear the local route even if the session already expired. */ }
@@ -102,9 +99,10 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
   const avatar = profile?.avatar;
   const isAdmin = user.role === "admin" || user.role === "super_admin";
   const isTeacher = user.role === "teacher";
-  const isStaff = isAdmin || isTeacher;
   const roleLabel = user.role === "super_admin" ? "SUPER ADMIN" : user.role === "admin" ? "ADMIN" : user.role === "teacher" ? "TEACHER" : "STUDENT";
-  const items = isAdmin ? [...navItems, { label: "Admin", href: "/admin", icon: ShieldCheck }] : isTeacher ? [...navItems, { label: "Teacher studio", href: "/teacher", icon: ShieldCheck }] : navItems;
+  const items = isAdmin
+    ? [...navItems, { label: "Admin", href: "/admin", icon: ShieldCheck }, { label: "Contribution review", href: "/admin/contributions", icon: ShieldCheck }]
+    : isTeacher ? [...navItems, { label: "Teacher studio", href: "/teacher", icon: ShieldCheck }] : navItems;
   const search = (event) => {
     event.preventDefault();
     if (query.trim()) router.push(`/exams?q=${encodeURIComponent(query.trim())}`);
@@ -112,31 +110,7 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
 
   return (
     <div className="app-shell">
-      <aside className="app-sidebar">
-        <Link href="/dashboard"><Brand compact /></Link>
-        <div className="sidebar-label">{isStaff ? "EKJAM WORKSPACE / STAFF" : "STUDENT WORKSPACE"}</div>
-        <nav className="sidebar-nav" aria-label={isStaff ? "Workspace and admin navigation" : "Student navigation"}>
-          {items.map((item) => {
-            const Icon = item.icon;
-            const params = new URLSearchParams(searchString);
-            const active = item.href === "/exams?view=mine"
-              ? pathname === "/exams" && params.get("view") === "mine"
-              : item.href === "/exams"
-                ? pathname === "/exams" && params.get("view") !== "mine"
-                : item.href === "/leaderboard?view=rankings"
-                  ? pathname === "/leaderboard" && params.get("view") === "rankings"
-                  : item.href === "/leaderboard"
-                    ? pathname === "/leaderboard" && params.get("view") !== "rankings"
-                    : pathname === item.href;
-            return <Link key={item.label} href={item.href} className={active ? "active" : ""}><Icon size={16} strokeWidth={1.5} />{item.label}</Link>;
-          })}
-        </nav>
-        <div className="sidebar-bottom">
-          <Link href="/profile"><UserRound size={16} /> Profile</Link>
-          <Link href="/settings"><Settings size={16} /> Settings</Link>
-          <button className="sidebar-signout" type="button" onClick={signOut}><LogOut size={16} /> Sign out</button>
-        </div>
-      </aside>
+      <Navigation variant="app" user={user} items={items} onSignOut={signOut} />
       <div className="app-main">
         <NewYearBanner />
         <header className="app-topbar">
