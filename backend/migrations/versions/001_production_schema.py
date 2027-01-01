@@ -69,6 +69,11 @@ def upgrade():
         for column in table.columns:
             if column.name in existing_columns[table.name]:
                 continue
+            # The batch relationship is introduced by revision 004. Older
+            # databases must reach that revision without this migration trying
+            # to add its foreign key through SQLite's unsupported ALTER path.
+            if table.name == "question_bank_entries" and column.name == "batch_id":
+                continue
             default = DEFAULTS.get(table.name, {}).get(column.name)
             if column.primary_key:
                 raise RuntimeError(f"Cannot safely add primary key {table.name}.{column.name} to an existing table")

@@ -974,7 +974,7 @@ def test_alembic_upgrades_oldest_legacy_schema_without_data_loss(tmp_path):
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT email FROM users").fetchall() == [("oldest@example.com",)]
         assert connection.execute("SELECT title, visibility FROM collections").fetchall() == [("Legacy collection", "private")]
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "003_question_banks"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "004_contribution_batches"
         assert connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='question_bank_entries'").fetchone() is not None
     refused = subprocess.run(
         [sys.executable, "-m", "alembic", "downgrade", "base"],
@@ -1021,7 +1021,7 @@ def test_flexible_exam_migration_upgrades_previous_revision(tmp_path):
         assert {"exam_config", "progress"} <= attempt_columns
         assert connection.execute("SELECT exam_config FROM collections").fetchone()[0] == "{}"
         assert connection.execute("SELECT exam_config, progress FROM attempts").fetchone() == ("{}", "{}")
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "003_question_banks"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "004_contribution_batches"
         assert connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='question_bank_entries'").fetchone() is not None
 
 
@@ -1452,5 +1452,77 @@ def test_student_contribution_is_public_only_after_admin_approval(client_factory
     assert blocked.status_code == 422
     with main.Session(main.engine) as session:
         assert session.get(main.QuestionBankEntry, invalid_id).status == "review"
+    student.close()
+    reviewer.close()
+
+
+def test_bulk_contribution_is_reviewed_and_published_as_one_batch(client_factory):
+    student = client_factory("bulk-contributor@example.com")
+    reviewer = client_factory("bulk-reviewer@example.com")
+    set_role("bulk-reviewer@example.com", "admin")
+
+    def contribution(question_text, answer="A"):
+        return {
+            "exam": "Bulk Medical", "year": 2026, "subject": "Biology", "topic": "Human physiology",
+            "sub_topic": "Organs", "question": {
+                **mcq(answer=answer), "question": question_text, "topic": "Human physiology",
+            },
+        }
+
+    response = student.post("/api/contributions/bulk", json={
+        "questions": [contribution("First bulk question"), contribution("Second bulk question", "B")],
+    })
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    batch_id = payload["batch_id"]
+    assert payload["count"] == 2 and payload["status"] == "pending"
+    assert student.get("/api/practice/questions?exam=Bulk%20Medical").json()["pagination"]["total"] == 0
+
+    mine = student.get("/api/contributions/mine").json()
+    assert len(mine["batches"]) == 1 and mine["batches"][0]["question_count"] == 2
+    assert len(mine["contributions"]) == 2
+    assert {row["batch_id"] for row in mine["contributions"]} == {batch_id}
+    assert reviewer.get("/api/admin/contributions?status=pending").json()["contributions"] == []
+    batches = reviewer.get("/api/admin/contribution-batches?status=pending").json()["batches"]
+    assert len(batches) == 1 and batches[0]["id"] == batch_id
+    detail = reviewer.get(f"/api/admin/contribution-batches/{batch_id}").json()
+    assert len(detail["questions"]) == 2
+    assert all("answer" in row for row in detail["questions"])
+
+    first_entry = detail["questions"][0]
+    blocked = reviewer.patch(f"/api/admin/contributions/{first_entry['id']}", json={"action": "approve"})
+    assert blocked.status_code == 422
+    approved = reviewer.patch(f"/api/admin/contribution-batches/{batch_id}", json={"action": "approve", "review_note": "Whole file checked"})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "public"
+    assert {row["status"] for row in approved.json()["questions"]} == {"public"}
+    public = student.get("/api/practice/questions?exam=Bulk%20Medical").json()
+    assert public["pagination"]["total"] == 2
+    assert all("answer" not in row for row in public["questions"])
+
+    rejected_response = student.post("/api/contributions/bulk", json={"questions": [contribution("Reject this file")]})
+    rejected_id = rejected_response.json()["batch_id"]
+    rejected = reviewer.patch(f"/api/admin/contribution-batches/{rejected_id}", json={"action": "reject"})
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+    assert rejected.json()["questions"][0]["status"] == "rejected"
+    assert student.get("/api/practice/questions?exam=Bulk%20Medical").json()["pagination"]["total"] == 2
+
+    invalid_batch = student.post("/api/contributions/bulk", json={"questions": [
+        contribution("Valid row in an invalid file"),
+        {**contribution("Invalid row in an invalid file"), "subject": "Unclassified"},
+    ]})
+    assert invalid_batch.status_code == 200, invalid_batch.text
+    invalid_batch_id = invalid_batch.json()["batch_id"]
+    blocked_batch = reviewer.patch(f"/api/admin/contribution-batches/{invalid_batch_id}", json={"action": "approve"})
+    assert blocked_batch.status_code == 422
+    with main.Session(main.engine) as session:
+        statuses = session.scalars(
+            main.select(main.QuestionBankEntry.status)
+            .where(main.QuestionBankEntry.batch_id == invalid_batch_id)
+        ).all()
+        assert set(statuses) == {"pending"}
+        assert session.get(main.ContributionBatch, invalid_batch_id).status == "pending"
+    assert student.get("/api/practice/questions?exam=Bulk%20Medical").json()["pagination"]["total"] == 2
     student.close()
     reviewer.close()

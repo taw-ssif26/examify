@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight, BarChart3, BookOpen, Check, Clock3, FileText, ShieldCheck, Target } from "lucide-react";
 import Brand, { BrandMark } from "@/components/Brand";
 import Navigation from "@/components/Navigation";
+import HomePractice from "@/components/HomePractice";
 import MathText from "@/components/MathText";
 import { NewYearBanner } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
@@ -99,6 +100,8 @@ export default function LandingPage() {
         </div>
       </div>
     </section>
+
+    <HomePractice />
 
     <section className="landing-section story-section">
       <div className="landing-shell story-grid">

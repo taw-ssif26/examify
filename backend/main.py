@@ -135,6 +135,18 @@ class Collection(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
+class ContributionBatch(Base):
+    """One uploaded JSON file, reviewed and published as a single unit."""
+    __tablename__ = "contribution_batches"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True, nullable=False)
+    question_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    review_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class QuestionBankEntry(Base):
     """Public practice questions and community submissions awaiting review."""
     __tablename__ = "question_bank_entries"
@@ -154,6 +166,7 @@ class QuestionBankEntry(Base):
     source: Mapped[str] = mapped_column(String(100), default="community", nullable=False)
     source_row: Mapped[int | None] = mapped_column(Integer, nullable=True)
     contributor: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    batch_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("contribution_batches.id"), nullable=True, index=True)
     review_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
@@ -876,6 +889,10 @@ class ContributionInput(BaseModel):
         if not self.exam or not self.subject or not self.topic:
             raise ValueError("Exam, subject, and topic are required")
         return self
+
+
+class BulkContributionInput(BaseModel):
+    questions: list[ContributionInput] = Field(min_length=1, max_length=5000)
 
 
 class ContributionReview(BaseModel):
@@ -1944,6 +1961,7 @@ def bank_entry_view(entry, s: Session, include_answer=False):
         "question_kind": entry.question_kind,
         "reference": entry.reference,
         "status": entry.status,
+        "batch_id": entry.batch_id,
         "review_note": entry.review_note,
         "created_at": entry.created_at.isoformat() if entry.created_at else None,
     }
@@ -1954,6 +1972,29 @@ def bank_entry_view(entry, s: Session, include_answer=False):
             "explanation": entry.explanation,
             "contributor_email": contributor.email if contributor else ("CSV import" if entry.source.startswith("csv:") else None),
         })
+    return data
+
+
+def contribution_batch_view(batch, s: Session, include_questions=False):
+    rows = s.scalars(
+        select(QuestionBankEntry)
+        .where(QuestionBankEntry.batch_id == batch.id)
+        .order_by(QuestionBankEntry.source_row)
+    ).all()
+    owner = s.get(User, batch.owner)
+    data = {
+        "id": batch.id,
+        "status": batch.status,
+        "question_count": batch.question_count or len(rows),
+        "contributor_email": owner.email if owner else "Deleted user",
+        "review_note": batch.review_note,
+        "created_at": batch.created_at.isoformat() if batch.created_at else None,
+        "updated_at": batch.updated_at.isoformat() if batch.updated_at else None,
+    }
+    if include_questions:
+        data["questions"] = [bank_entry_view(row, s, include_answer=True) for row in rows]
+    else:
+        data["preview"] = [bank_entry_view(row, s) for row in rows[:3]]
     return data
 
 
@@ -2077,6 +2118,50 @@ def create_contribution(data: ContributionInput, u: User = Depends(me), s: Sessi
     return {"id": entry.id, "status": entry.status, "message": "Question submitted for moderator review."}
 
 
+@app.post("/api/contributions/bulk")
+def create_bulk_contribution(data: BulkContributionInput, u: User = Depends(me), s: Session = Depends(db)):
+    if not u.verified:
+        raise HTTPException(403, "Verify your account before contributing")
+    batch_id = uuid.uuid4().hex
+    batch = ContributionBatch(
+        id=batch_id,
+        owner=u.id,
+        status="pending",
+        question_count=len(data.questions),
+        review_note="Awaiting moderator review",
+    )
+    s.add(batch)
+    for index, contribution in enumerate(data.questions, start=1):
+        question = contribution.question.model_dump()
+        s.add(QuestionBankEntry(
+            exam=contribution.exam.strip(),
+            year=contribution.year,
+            subject=contribution.subject.strip(),
+            topic=contribution.topic.strip(),
+            sub_topic=contribution.sub_topic.strip() or None,
+            question=question["question"],
+            options=question["options"],
+            answer=question["answer"],
+            explanation=question.get("explanation") or "",
+            reference=question.get("reference"),
+            question_kind="community",
+            status="pending",
+            source=f"community-batch:{batch_id}",
+            source_row=index,
+            contributor=u.id,
+            batch_id=batch_id,
+            review_note="Awaiting moderator review",
+        ))
+    s.commit()
+    count = len(data.questions)
+    return {
+        "batch_id": batch_id,
+        "status": batch.status,
+        "count": count,
+        "message": f"{count} questions submitted as one batch for moderator review.",
+    }
+
+
 @app.get("/api/contributions/mine")
 def my_contributions(u: User = Depends(me), s: Session = Depends(db)):
     rows = s.scalars(
@@ -2084,7 +2169,15 @@ def my_contributions(u: User = Depends(me), s: Session = Depends(db)):
         .where(QuestionBankEntry.contributor == u.id)
         .order_by(QuestionBankEntry.id.desc())
     ).all()
-    return {"contributions": [bank_entry_view(row, s, include_answer=True) for row in rows]}
+    batches = s.scalars(
+        select(ContributionBatch)
+        .where(ContributionBatch.owner == u.id)
+        .order_by(ContributionBatch.created_at.desc())
+    ).all()
+    return {
+        "contributions": [bank_entry_view(row, s, include_answer=True) for row in rows],
+        "batches": [contribution_batch_view(batch, s) for batch in batches],
+    }
 
 
 @app.get("/api/admin/contributions")
@@ -2097,7 +2190,9 @@ def admin_contributions(
 ):
     if status != "all" and status not in {"pending", "review", "public", "rejected"}:
         raise HTTPException(422, "Unknown contribution status")
-    conditions = [] if status == "all" else [QuestionBankEntry.status == status]
+    conditions = [QuestionBankEntry.batch_id.is_(None)]
+    if status != "all":
+        conditions.append(QuestionBankEntry.status == status)
     total = s.scalar(select(func.count(QuestionBankEntry.id)).where(*conditions)) or 0
     rows = s.scalars(
         select(QuestionBankEntry)
@@ -2112,37 +2207,107 @@ def admin_contributions(
     }
 
 
+def validate_contribution_publication(entry, label=""):
+    prefix = f"{label}: " if label else ""
+    exam = (entry.exam or "").strip()
+    subject = (entry.subject or "").strip()
+    topic = (entry.topic or "").strip()
+    if not exam or not subject or not topic:
+        raise HTTPException(422, prefix + "Complete the exam, subject, and topic before approval")
+    if subject.casefold() == "unclassified" or topic.casefold() == "needs review":
+        raise HTTPException(422, prefix + "Classify the subject and topic before approval")
+    if entry.year is None:
+        raise HTTPException(422, prefix + "A valid exam year is required before approval")
+    try:
+        Question.model_validate({
+            "type": "mcq",
+            "question": entry.question,
+            "options": entry.options or [],
+            "answer": entry.answer,
+            "accepted": [],
+            "tolerance": 0,
+            "explanation": entry.explanation or "",
+            "reference": entry.reference,
+            "topic": entry.topic or entry.subject or "General",
+            "marks": 1,
+            "negative_marks": 0,
+        })
+    except Exception as exc:
+        raise HTTPException(422, prefix + f"This row needs correction before approval: {exc}") from exc
+
+
+@app.get("/api/admin/contribution-batches")
+def admin_contribution_batches(
+    status: str = "pending",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=50),
+    u: User = Depends(require_admin),
+    s: Session = Depends(db),
+):
+    if status != "all" and status not in {"pending", "review", "public", "rejected"}:
+        raise HTTPException(422, "Unknown contribution status")
+    conditions = [] if status == "all" else [ContributionBatch.status == status]
+    total = s.scalar(select(func.count(ContributionBatch.id)).where(*conditions)) or 0
+    rows = s.scalars(
+        select(ContributionBatch)
+        .where(*conditions)
+        .order_by(ContributionBatch.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "batches": [contribution_batch_view(batch, s) for batch in rows],
+        "pagination": pagination_metadata(total, page, page_size),
+    }
+
+
+@app.get("/api/admin/contribution-batches/{batch_id}")
+def admin_contribution_batch(batch_id: str, u: User = Depends(require_admin), s: Session = Depends(db)):
+    batch = s.get(ContributionBatch, batch_id)
+    if not batch:
+        raise HTTPException(404, "Contribution batch not found")
+    return contribution_batch_view(batch, s, include_questions=True)
+
+
+@app.patch("/api/admin/contribution-batches/{batch_id}")
+def review_contribution_batch(batch_id: str, data: ContributionReview, u: User = Depends(require_admin), s: Session = Depends(db)):
+    batch = s.get(ContributionBatch, batch_id)
+    if not batch:
+        raise HTTPException(404, "Contribution batch not found")
+    entries = s.scalars(
+        select(QuestionBankEntry)
+        .where(QuestionBankEntry.batch_id == batch_id)
+        .order_by(QuestionBankEntry.source_row)
+    ).all()
+    if not entries:
+        raise HTTPException(422, "This batch has no questions to review")
+    if data.action == "approve":
+        # Validate every row before changing any row, making the batch atomic.
+        for index, entry in enumerate(entries, start=1):
+            validate_contribution_publication(entry, f"Question {index}")
+    status = "public" if data.action == "approve" else "rejected"
+    note = data.review_note or ("Approved by moderator" if data.action == "approve" else "Rejected by moderator")
+    now = datetime.now(timezone.utc)
+    for entry in entries:
+        entry.status = status
+        entry.review_note = note
+        entry.updated_at = now
+    batch.status = status
+    batch.review_note = note
+    batch.updated_at = now
+    s.commit()
+    return contribution_batch_view(batch, s, include_questions=True)
+
+
 @app.patch("/api/admin/contributions/{entry_id}")
 def review_contribution(entry_id: int, data: ContributionReview, u: User = Depends(require_admin), s: Session = Depends(db)):
     entry = s.get(QuestionBankEntry, entry_id)
     if not entry:
         raise HTTPException(404, "Contribution not found")
+    if entry.batch_id:
+        raise HTTPException(422, "This question belongs to a batch. Review the whole batch instead.")
     if data.action == "approve":
-        exam = (entry.exam or "").strip()
-        subject = (entry.subject or "").strip()
-        topic = (entry.topic or "").strip()
-        if not exam or not subject or not topic:
-            raise HTTPException(422, "Complete the exam, subject, and topic before approval")
-        if subject.casefold() == "unclassified" or topic.casefold() == "needs review":
-            raise HTTPException(422, "Classify the subject and topic before approval")
-        if entry.year is None:
-            raise HTTPException(422, "A valid exam year is required before approval")
-        try:
-            Question.model_validate({
-                "type": "mcq",
-                "question": entry.question,
-                "options": entry.options or [],
-                "answer": entry.answer,
-                "accepted": [],
-                "tolerance": 0,
-                "explanation": entry.explanation or "",
-                "reference": entry.reference,
-                "topic": entry.topic or entry.subject or "General",
-                "marks": 1,
-                "negative_marks": 0,
-            })
-        except Exception as exc:
-            raise HTTPException(422, f"This row needs correction before approval: {exc}") from exc
+        validate_contribution_publication(entry)
         entry.status = "public"
         entry.review_note = data.review_note or "Approved by moderator"
     else:
