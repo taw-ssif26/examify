@@ -3,6 +3,7 @@ import "./globals.css";
 import "./workspace.css";
 import "./profile.css";
 import "./admin.css";
+import "./developer.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-space-grotesk", display: "swap" });

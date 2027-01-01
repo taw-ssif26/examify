@@ -27,6 +27,7 @@ const navItems = [
   { label: "My Examinations", href: "/exams?view=mine", icon: BookOpen },
   { label: "Question Bank", href: "/question-bank", icon: FolderOpen },
   { label: "Contribute a question", href: "/contribute", icon: Plus },
+  { label: "Meet the Developer", href: "/developer", icon: UserRound },
   { label: "Templates", href: "/templates", icon: LayoutGrid },
   { label: "Competitions", href: "/leaderboard", icon: Trophy },
   { label: "Leaderboard", href: "/leaderboard?view=rankings", icon: BarChart3 },

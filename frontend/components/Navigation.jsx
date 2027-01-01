@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
   BookOpen,
-  FolderOpen,
   Home,
   LayoutGrid,
   LogOut,
@@ -26,7 +25,7 @@ const publicLinks = [
   { label: "Public examinations", href: "/catalog", icon: LayoutGrid },
   { label: "Contribute a question", href: "/contribute", icon: Plus },
   { label: "Leaderboard", href: "/leaderboard", icon: Trophy },
-  { label: "About", href: "/#about", icon: FolderOpen },
+  { label: "Meet the Developer", href: "/developer", icon: UserRound },
 ];
 
 export default function Navigation({ variant = "public", user = null, items = null, onSignOut = null }) {

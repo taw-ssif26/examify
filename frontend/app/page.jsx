@@ -240,7 +240,7 @@ function Footer() {
       <div className="section-shell footer-grid">
         <div className="footer-brand"><Link href="/"><Brand /></Link><p>A new standard of examination.<br />Built for ambitious minds.</p><span className="footer-status"><i /> ACADEMIC ECOSYSTEM</span></div>
         <div className="footer-column"><h4>Platform</h4><a href="#experience">Explore</a><a href="#examinations">Examinations</a><Link href="/question-bank">Question Bank</Link><Link href="/leaderboard">Leaderboards</Link></div>
-        <div className="footer-column"><h4>Resources</h4><Link href="/templates">Templates</Link><Link href="/performance">Performance</Link><Link href="/dashboard">Student Dashboard</Link><a href="mailto:hello@ekjam.academy">Contact</a></div>
+        <div className="footer-column"><h4>Resources</h4><Link href="/templates">Templates</Link><Link href="/performance">Performance</Link><Link href="/dashboard">Student Dashboard</Link><Link href="/developer">Meet the Developer</Link><a href="mailto:hello@ekjam.academy">Contact</a></div>
         <div className="footer-column"><h4>Legal</h4><Link href="/terms">Terms & Conditions</Link><Link href="/privacy">Privacy Policy</Link><Link href="/login">Account Access</Link></div>
       </div>
       <div className="section-shell footer-bottom"><span>© 2026 EKJAM. ALL RIGHTS RESERVED.</span><span>KNOWLEDGE / DISCIPLINE / MASTERY</span><a href="#top">BACK TO TOP <ArrowUpRight size={13} /></a></div>
