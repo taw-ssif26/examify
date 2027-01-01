@@ -10,6 +10,7 @@ import { DataSkeleton, Modal, Pagination, StatusMessage } from "@/components/ui"
 import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
 import PublicExams from "@/components/PublicExams";
+import BankTopicExam from "@/components/BankTopicExam";
 import ExamConfigForm from "@/components/ExamConfigForm";
 import { examConfigFromCollection, examConfigPayload, makeExamConfig } from "@/lib/examConfig";
 
@@ -90,6 +91,7 @@ export default function ExamExplorer() {
       {loading ? <DataSkeleton label="Loading your examinations" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : (
         <>
           <div className="page-heading"><div><div className="eyebrow"><span />EXAMINATION EXPLORER</div><h2>Find your next challenge.</h2><p>Search your collections, review the structure, and configure a focused attempt.</p></div><Link className="button button-primary" href="/question-bank"><Plus size={15} /> Create examination</Link></div>
+          <BankTopicExam />
           <div className="preview-notice explorer-notice"><span className="preview-dot" /> Your private collections appear here, with the live public catalog below.</div>
           <div className="filter-bar">
             <div className="input search-input"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search examinations" aria-label="Search examinations" /></div>

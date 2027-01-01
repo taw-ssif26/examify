@@ -82,3 +82,17 @@
   .bulk-preview { padding: 11px; }
   .batch-review-modal { padding: 17px; }
 }
+
+/* Topic-selected bank exams on the main Examinations page. */
+.bank-topic-exam { margin-bottom: 20px; }
+.bank-topic-exam .panel-body { display: flex; flex-direction: column; gap: 16px; }
+.bank-topic-exam .practice-filter-actions { margin: 0; }
+.bank-topic-exam .practice-start-panel { margin-top: 0; }
+.bank-topic-exam .field-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; }
+.bank-topic-exam .status-message { margin: 0; }
+.bank-topic-filters .practice-filter > span { font-weight: 500; }
+
+@media (max-width: 700px) {
+  .bank-topic-exam .practice-filter-actions { gap: 10px; }
+  .bank-topic-exam .practice-start-panel { margin-top: 0; }
+}

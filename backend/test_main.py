@@ -1349,17 +1349,22 @@ def test_public_practice_filters_attempt_and_answer_privacy(client_factory):
         assert data["pagination"]["total"] == 1
         assert "answer" not in data["questions"][0]
         assert "explanation" not in data["questions"][0]
+        topic_data = anonymous.get("/api/practice/questions?exam=Medical%20Admission&topic=Heat%20and%20thermodynamics").json()
+        assert topic_data["pagination"]["total"] == 1
+        assert topic_data["questions"][0]["topic"] == "Heat and thermodynamics"
         assert anonymous.get("/api/practice/questions?exam=MAT%2026").json()["pagination"]["total"] == 0
     finally:
         anonymous.close()
 
     started = client.post("/api/practice/attempts", json={
-        "exam": "Medical Admission", "year": 2025, "subject": "Physics", "count": 1, "shuffle": False,
+        "exam": "Medical Admission", "year": 2025, "subject": "Physics",
+        "topic": "Heat and thermodynamics", "count": 1, "shuffle": False,
     })
     assert started.status_code == 200, started.text
     attempt = started.json()
     assert attempt["collection_id"] is None
     assert len(attempt["questions"]) == 1
+    assert attempt["questions"][0]["topic"] == "Heat and thermodynamics"
     assert "answer" not in attempt["questions"][0]
     attempt_url = f"/api/attempts/{attempt['id']}"
     assert client.put(attempt_url + "/answer", json={"index": 0, "value": "A"}).status_code == 200
