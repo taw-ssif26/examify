@@ -1,316 +1,113 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "framer-motion";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  BarChart3,
-  BookOpen,
-  BrainCircuit,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Database,
-  GraduationCap,
-  Layers3,
-  Settings2,
-  ShieldCheck,
-  Trophy,
-  Users,
-} from "lucide-react";
+import { ArrowRight, ArrowUpRight, BarChart3, BookOpen, Check, Clock3, FileText, ShieldCheck, Target } from "lucide-react";
 import Brand, { BrandMark } from "@/components/Brand";
 import Navigation from "@/components/Navigation";
-import HomePractice from "@/components/HomePractice";
-import { Modal, NewYearBanner, Reveal, SectionHeading } from "@/components/ui";
+import MathText from "@/components/MathText";
 import { api, errorMessage } from "@/lib/api";
 
-const features = [
-  {
-    number: "01",
-    title: "Examination Engine",
-    copy: "A flexible examination environment with configurable timers, question ordering, scoring, and feedback.",
-    icon: Settings2,
-    image: true,
-  },
-  {
-    number: "02",
-    title: "Question Bank",
-    copy: "An organised repository for academic questions, previous-year questions, and curated collections.",
-    icon: Database,
-  },
-  {
-    number: "03",
-    title: "Competitive Arena",
-    copy: "Public examinations, rankings, leaderboards, and academic competitions in one disciplined environment.",
-    icon: Trophy,
-  },
-  {
-    number: "04",
-    title: "Personal Intelligence",
-    copy: "Performance analytics, weak-topic identification, examination history, and progress tracking.",
-    icon: BrainCircuit,
-  },
-  {
-    number: "05",
-    title: "Exam Creator",
-    copy: "Create, customise, save, and publish examinations with precise control over the experience.",
-    icon: Layers3,
-  },
-  {
-    number: "06",
-    title: "Teacher Portal",
-    copy: "Create examinations, manage students, and schedule academic assessments without the friction.",
-    icon: GraduationCap,
-  },
-];
-
-const particles = Array.from({ length: 18 }, (_, index) => ({
-  left: `${(index * 37 + 11) % 100}%`,
-  top: `${(index * 53 + 17) % 100}%`,
-  animationDelay: `${(index % 7) * 0.8}s`,
-  animationDuration: `${7 + (index % 5)}s`,
-}));
-
-function StatCounter({ value, label }) {
-  const [display, setDisplay] = useState(typeof value === "number" ? value : null);
-  const reduceMotion = useReducedMotion();
-
-  useEffect(() => {
-    if (typeof value !== "number") {
-      setDisplay(null);
-      return undefined;
-    }
-    if (reduceMotion) {
-      setDisplay(value);
-      return undefined;
-    }
-    let frame;
-    const started = performance.now();
-    const duration = 900;
-    const tick = (now) => {
-      const progress = Math.min((now - started) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplay(Math.round(value * eased));
-      if (progress < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [value, reduceMotion]);
-
-  return (
-    <div className="stat">
-      <div className="stat-value">{display == null ? "—" : display.toLocaleString()}</div>
-      <div className="stat-label">{label}</div>
+function ProductPreview({ question, loading, error, onRetry }) {
+  return <div className="product-preview" aria-label="Examify product preview">
+    <div className="product-preview-top"><span>PRODUCT / LIVE PREVIEW</span><span className="preview-live"><i />READ ONLY</span></div>
+    <div className="product-preview-body">
+      <aside className="preview-rail" aria-hidden="true">
+        <div className="preview-rail-brand"><BrandMark size={19} />Examify</div>
+        <div className="preview-rail-item active"><BookOpen size={12} />Practice</div>
+        <div className="preview-rail-item"><FileText size={12} />Examinations</div>
+        <div className="preview-rail-item"><BarChart3 size={12} />Performance</div>
+      </aside>
+      <div className="preview-question">
+        {loading ? <div className="preview-empty" role="status"><BookOpen size={25} /><h3>Opening a real question</h3><p>Loading the public question bank…</p></div> : error ? <div className="preview-empty"><ShieldCheck size={25} /><h3>Live preview unavailable</h3><p>{error}</p><button className="button button-outline button-small" type="button" onClick={onRetry}>Try again</button></div> : question ? <>
+          <div className="preview-question-meta"><span>{question.exam || "PUBLIC PRACTICE"}</span><span>{question.year || "LIVE"}</span></div>
+          <h2><MathText text={question.question} /></h2>
+          <div className="preview-options" aria-label="Read-only question options">{(question.options || []).map((option) => <div className="preview-option" key={option.id}><b>{option.id}</b><span><MathText text={option.text} /></span></div>)}</div>
+          <div className="preview-question-foot"><span>{question.subject || question.topic || "Question bank"}</span><Link href="/practice">Open live practice <ArrowUpRight size={12} /></Link></div>
+        </> : <div className="preview-empty"><BookOpen size={25} /><h3>No public questions yet</h3><p>The preview will use real question-bank content when it is available.</p><Link className="button button-outline button-small" href="/contribute">Contribute a question</Link></div>}
+      </div>
     </div>
-  );
-}
-
-function Hero({ reduceMotion }) {
-  const enter = (delay = 0, y = 22) => ({
-    initial: reduceMotion ? false : { opacity: 0, y },
-    animate: { opacity: 1, y: 0 },
-    transition: { duration: 0.72, delay, ease: [0.22, 1, 0.36, 1] },
-  });
-
-  return (
-    <section className="hero" id="top">
-      <motion.img
-        className="hero-image"
-        src="/images/hero-citadel.jpg"
-        alt=""
-        initial={reduceMotion ? false : { opacity: 0, scale: 1.04 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 1.5, ease: "easeOut" }}
-      />
-      <div className="hero-shade" />
-      <div className="hero-grid" />
-      <div className="particle-field" aria-hidden="true">
-        {particles.map((particle, index) => <i key={index} style={particle} />)}
-      </div>
-      <div className="hero-side-code" aria-hidden="true">EKJAM / 001<br />ACADEMIC CITADEL<br />EST. 2026</div>
-      <div className="hero-inner">
-        <motion.div className="hero-mark" {...enter(0.15, 12)}><BrandMark size={42} /></motion.div>
-        <motion.div className="eyebrow hero-eyebrow" {...enter(0.28)}><span />THE NEXT STANDARD OF EXAMINATION</motion.div>
-        <motion.h1 {...enter(0.38, 30)}>Knowledge is power.<br /><em>Mastery is everything.</em></motion.h1>
-        <motion.p className="hero-copy" {...enter(0.52)}>EKJAM brings previous-year medical and admission question banks, flexible practice by subject, topic, or year, and a community-powered question bank into one intelligent examination ecosystem.</motion.p>
-        <motion.div className="hero-actions" {...enter(0.64)}>
-          <Link className="button button-primary" href="/practice">Practice questions <ArrowUpRight size={17} /></Link>
-          <Link className="button button-outline" href="/contribute">Contribute a question</Link>
-          <a className="button button-ghost" href="#experience">Explore the Platform <ChevronDown size={16} /></a>
-        </motion.div>
-        <motion.div className="hero-trust" {...enter(0.78, 14)}>
-          <span><ShieldCheck size={15} /> Structured examinations</span>
-          <span><Trophy size={15} /> Competitive practice</span>
-          <span><BarChart3 size={15} /> Personal progress tracking</span>
-        </motion.div>
-      </div>
-      <a className="scroll-cue" href="#platform-stats" aria-label="SCROLL TO DISCOVER — platform statistics"><span>SCROLL TO DISCOVER</span><i /></a>
-      <div className="hero-coordinates" aria-hidden="true">23.8°N / 90.4°E<br />KNOWLEDGE / DISCIPLINE / MASTERY</div>
-    </section>
-  );
-}
-
-function Experience() {
-  return (
-    <section className="section experience" id="experience">
-      <div className="section-shell">
-        <Reveal><SectionHeading eyebrow="THE EKJAM EXPERIENCE" title={<>One institution.<br /><span>Every academic advantage.</span></>} copy="From the first question to the final ranking, EKJAM brings every part of your academic journey into focus." /></Reveal>
-        <div className="feature-layout">
-          {features.map((feature, index) => {
-            const Icon = feature.icon;
-            return (
-              <Reveal key={feature.title} delay={(index % 3) * 0.07} className={`feature-reveal ${index === 0 ? "feature-wide" : ""}`}>
-                <article className={`feature-panel ${feature.image ? "feature-image" : ""}`}>
-                  {feature.image && <img src="/images/emerald-corridor.jpg" alt="Dark architectural corridor illuminated by emerald light" loading="lazy" />}
-                  <div className="feature-panel-top"><span className="feature-number">{feature.number}</span><Icon size={20} strokeWidth={1.4} /></div>
-                  <div className="feature-panel-bottom"><h3>{feature.title}</h3><p>{feature.copy}</p><span className="feature-line" /></div>
-                </article>
-              </Reveal>
-            );
-          })}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function ExaminationShowcase({ onSelect, templates }) {
-  const rail = useRef(null);
-  const move = (direction) => rail.current?.scrollBy({ left: direction * Math.min(420, rail.current.clientWidth * 0.8), behavior: "smooth" });
-  return (
-    <section className="section showcase" id="examinations">
-      <div className="section-shell">
-        <Reveal className="showcase-heading-row">
-          <SectionHeading eyebrow="EXAMINATION SHOWCASE" title={<>Choose your<br /><span>next challenge.</span></>} copy="Purpose-built formats for admission, revision, speed, and focused practice." />
-          <div className="carousel-controls"><button type="button" onClick={() => move(-1)} aria-label="Previous examinations"><ChevronLeft size={19} /></button><button type="button" onClick={() => move(1)} aria-label="Next examinations"><ChevronRight size={19} /></button></div>
-        </Reveal>
-        <div className="preview-notice"><span className="preview-dot" /> Live templates from the EKJAM catalog. Select one to configure a real attempt.</div>
-        <div className="exam-rail" ref={rail}>
-          {templates.slice(0, 5).map((template, index) => (
-            <article className="exam-template" key={template.id}>
-              <div className="template-art"><span>0{index + 1}</span><div className="template-orbit" /><BrandMark size={46} /></div>
-              <div className="template-body">
-                <div className="template-category">{template.subject}<span>LIVE</span></div>
-                <h3>{template.title}</h3>
-                <p>{template.owner_name}</p>
-                <div className="template-meta"><span><BookOpen size={14} />{template.count} questions</span><span><Clock3 size={14} />{template.duration_minutes ? `${template.duration_minutes} min` : "Untimed"}</span></div>
-                <button type="button" className="text-link" onClick={() => onSelect(template)}>View template <ArrowUpRight size={15} /></button>
-              </div>
-            </article>
-          ))}
-        </div>
-        {!templates.length && <div className="empty-state compact-empty"><BookOpen size={25} /><h3>No published templates yet</h3><p>Teachers can publish a template from the Question Bank.</p></div>}
-      </div>
-    </section>
-  );
-}
-
-function Arena({ competitions }) {
-  return (
-    <section className="arena-section" id="arena">
-      <img className="arena-background" src="/images/arena-architecture.jpg" alt="Monumental dark academic arena illuminated by emerald light" loading="lazy" />
-      <div className="arena-overlay" />
-      <div className="section-shell arena-inner">
-        <Reveal className="arena-copy">
-          <div className="eyebrow"><span />THE ARENA</div>
-          <h2>Preparation builds knowledge.<br /><em>Competition reveals mastery.</em></h2>
-          <p>Enter a space where disciplined practice meets meaningful academic competition.</p>
-          <Link className="button button-outline" href="/leaderboard">Enter the Arena <ArrowUpRight size={16} /></Link>
-        </Reveal>
-        <Reveal className="arena-panel" delay={0.12}>
-          <div className="arena-panel-head"><span>COMPETITION DESK</span><span className="live-label"><i /> LIVE</span></div>
-          <div className="arena-list">
-            {competitions.map((item) => <div className="arena-row" key={item.id}><div><strong>{item.title}</strong><span>{item.subject} · {item.status}</span></div><span className="arena-type">{item.count} questions</span></div>)}
-          </div>
-          <div className="arena-empty"><Trophy size={22} strokeWidth={1.3} /><div><strong>{competitions.length ? "Real competitions are ready" : "No scheduled competitions yet"}</strong><p>{competitions.length ? "Register and enter from the live Arena desk." : "Published competition schedules will appear here automatically."}</p></div></div>
-          <div className="arena-panel-foot"><span>SERVER-SCORED RANKINGS</span><span>LIVE API</span></div>
-        </Reveal>
-      </div>
-    </section>
-  );
+  </div>;
 }
 
 function Footer() {
-  return (
-    <footer className="site-footer" id="about">
-      <div className="section-shell footer-grid">
-        <div className="footer-brand"><Link href="/"><Brand /></Link><p>A new standard of examination.<br />Built for ambitious minds.</p><span className="footer-status"><i /> ACADEMIC ECOSYSTEM</span></div>
-        <div className="footer-column"><h4>Platform</h4><a href="#experience">Explore</a><a href="#examinations">Examinations</a><Link href="/question-bank">Question Bank</Link><Link href="/leaderboard">Leaderboards</Link></div>
-        <div className="footer-column"><h4>Resources</h4><Link href="/templates">Templates</Link><Link href="/performance">Performance</Link><Link href="/dashboard">Student Dashboard</Link><Link href="/developer">Meet the Developer</Link><a href="mailto:hello@ekjam.academy">Contact</a></div>
-        <div className="footer-column"><h4>Legal</h4><Link href="/terms">Terms & Conditions</Link><Link href="/privacy">Privacy Policy</Link><Link href="/login">Account Access</Link></div>
-      </div>
-      <div className="section-shell footer-bottom"><span>© 2026 EKJAM. ALL RIGHTS RESERVED.</span><span>KNOWLEDGE / DISCIPLINE / MASTERY</span><a href="#top">BACK TO TOP <ArrowUpRight size={13} /></a></div>
-    </footer>
-  );
+  return <footer className="landing-footer" id="about">
+    <div className="landing-shell landing-footer-grid">
+      <div className="landing-footer-brand"><Link href="/" aria-label="Examify home"><Brand /></Link><p>A focused place to practise, examine yourself, and understand your progress.</p></div>
+      <div className="landing-footer-column"><h3>Platform</h3><Link href="/practice">Practice</Link><Link href="/catalog">Explore examinations</Link><Link href="/leaderboard">Leaderboard</Link></div>
+      <div className="landing-footer-column"><h3>Examify</h3><Link href="/#about">About</Link><Link href="/developer">Meet the Developer</Link><Link href="/templates">Templates</Link></div>
+      <div className="landing-footer-column"><h3>Account</h3><Link href="/login">Log in</Link><Link href="/register">Create account</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div>
+    </div>
+    <div className="landing-shell landing-footer-bottom"><span>© 2026 EXAMIFY · BUILT FOR PURPOSEFUL PREPARATION</span><a href="#top">Back to top <ArrowUpRight size={12} /></a></div>
+  </footer>;
 }
 
 export default function LandingPage() {
-  const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [stats, setStats] = useState(null);
   const [statsError, setStatsError] = useState("");
-  const [templates, setTemplates] = useState([]);
-  const [competitions, setCompetitions] = useState([]);
-  const [catalogError, setCatalogError] = useState("");
-  const reduceMotion = useReducedMotion();
+  const [question, setQuestion] = useState(null);
+  const [questionLoading, setQuestionLoading] = useState(true);
+  const [questionError, setQuestionError] = useState("");
 
-  useEffect(() => {
-    const verify = new URLSearchParams(window.location.search).get("verify");
-    if (verify) window.location.replace(`/login?verify=${encodeURIComponent(verify)}`);
-  }, []);
+  const loadPreview = async () => {
+    setQuestionLoading(true); setQuestionError("");
+    try {
+      const data = await api("practice/questions?page_size=1");
+      setQuestion(data.questions?.[0] || null);
+    } catch (error) { setQuestionError(errorMessage(error)); }
+    finally { setQuestionLoading(false); }
+  };
 
   useEffect(() => {
     let active = true;
     api("stats").then((data) => active && setStats(data)).catch((error) => active && setStatsError(errorMessage(error)));
+    loadPreview();
     return () => { active = false; };
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([api("templates?page_size=5"), api("competitions?page_size=3")])
-      .then(([templateData, competitionData]) => {
-        if (!active) return;
-        setTemplates(templateData.templates || []);
-        setCompetitions(competitionData.competitions || []);
-      })
-      .catch((error) => active && setCatalogError(errorMessage(error)));
-    return () => { active = false; };
-  }, []);
+  const metric = (value, label) => <div className="landing-metric"><div className="landing-metric-value">{value == null ? "—" : Number(value).toLocaleString()}</div><div className="landing-metric-label">{label}</div></div>;
 
-  return (
-    <main className="landing-page">
-      <Navigation variant="landing" />
-      <NewYearBanner />
-      <Hero reduceMotion={reduceMotion} />
-      <section className="stats-section" id="platform-stats">
-        <div className="section-shell">
-          <div className="stats-topline"><span>PLATFORM / LIVE METRICS</span><span className={stats ? "live-label" : "live-label muted"}><i />{stats ? "CONNECTED" : statsError ? "BACKEND OFFLINE" : "CONNECTING"}</span></div>
-          <div className="stats-grid">
-            <StatCounter value={stats?.examinations} label="Total examinations" />
-            <StatCounter value={stats?.questions} label="Questions in the bank" />
-            <StatCounter value={stats?.students} label="Active students" />
-            <StatCounter value={stats?.attempts} label="Completed attempts" />
-          </div>
-          {statsError && <p className="stats-note">Live metrics are unavailable right now. No placeholder statistics are shown.</p>}
+  return <main className="landing-page" id="top">
+    <Navigation variant="landing" />
+    <section className="landing-hero">
+      <div className="landing-shell landing-hero-grid">
+        <div className="landing-hero-copy">
+          <div className="eyebrow"><span />EXAMIFY / ACADEMIC WORKSPACE</div>
+          <h1>Prepare with purpose.<span>Perform with confidence.</span></h1>
+          <p>Practise with focus. Take considered examinations. See your progress clearly—all in one calm, capable academic workspace.</p>
+          <div className="landing-hero-actions"><Link className="button button-primary" href="/practice">Start Practising <ArrowRight size={16} /></Link><Link className="button button-outline" href="#explore">Explore Examify <ArrowUpRight size={15} /></Link></div>
+          <div className="landing-assurance"><span><ShieldCheck size={14} />Free access</span><span><Target size={14} />Real progress insights</span><span><BookOpen size={14} />Curated question banks</span></div>
         </div>
-      </section>
-      <HomePractice />
-      <Experience />
-      {catalogError && <p className="stats-note">{catalogError} Live catalog content is unavailable right now.</p>}
-      <ExaminationShowcase onSelect={setSelectedTemplate} templates={templates} />
-      <Arena competitions={competitions} />
-      <section className="final-cta">
-        <img src="/images/hero-citadel.jpg" alt="" loading="lazy" />
-        <div className="final-cta-shade" />
-        <Reveal className="final-cta-inner"><div className="eyebrow"><span />YOUR JOURNEY / YOUR STANDARD</div><h2>Your next chapter<br /><em>begins here.</em></h2><p>Enter a new standard of academic preparation.</p><Link className="button button-primary" href="/register">Begin Your Journey <ArrowUpRight size={17} /></Link></Reveal>
-      </section>
-      <Footer />
-      <Modal open={!!selectedTemplate} onClose={() => setSelectedTemplate(null)} title={selectedTemplate?.title || "Template preview"} className="template-modal">
-        {selectedTemplate && <div className="template-modal-content"><div className="template-category">{selectedTemplate.subject}<span>LIVE CATALOG</span></div><p>{selectedTemplate.description || "A published EKJAM examination template."}</p><div className="template-meta"><span><BookOpen size={15} />{selectedTemplate.count} questions</span><span><Clock3 size={15} />{selectedTemplate.duration_minutes ? `${selectedTemplate.duration_minutes} min` : "Untimed"}</span><span><ShieldCheck size={15} />{selectedTemplate.difficulty}</span></div><div className="modal-note">This is a real published template. Sign in to configure and start an attempt from the template gallery.</div><Link className="button button-primary" href="/templates">Open live template gallery <ArrowRight size={16} /></Link></div>}
-      </Modal>
-    </main>
-  );
+        <ProductPreview question={question} loading={questionLoading} error={questionError} onRetry={loadPreview} />
+      </div>
+    </section>
+
+    <section className="landing-metrics" aria-label="Live platform statistics">
+      <div className="landing-shell landing-metrics-inner">{metric(stats?.examinations, "Examinations")}{metric(stats?.questions, "Questions")}{metric(stats?.students, "Students")}{metric(stats?.attempts, "Completed attempts")}</div>
+      {statsError && <p className="landing-shell landing-metrics-note">Live metrics are unavailable right now. No placeholder statistics are shown.</p>}
+    </section>
+
+    <section className="landing-section" id="explore">
+      <div className="landing-shell">
+        <div className="landing-section-head"><div className="section-heading"><div className="eyebrow"><span />A MORE DELIBERATE WAY TO PREPARE</div><h2>Everything you need.<br /><span>Nothing you don’t.</span></h2><p>Examify brings practice, examination, and reflection into one focused workflow.</p></div><Link className="text-link" href="/catalog">Browse the catalog <ArrowRight size={14} /></Link></div>
+        <div className="feature-grid">
+          <article className="feature-card"><div className="feature-card-top"><BookOpen size={20} /><span className="feature-number">01 / PRACTISE</span></div><h3>Learn by doing.</h3><p>Search real question banks and build a practice set around the subjects, topics, and years that matter to you.</p><Link className="text-link" href="/practice">Start practising <ArrowRight size={13} /></Link></article>
+          <article className="feature-card"><div className="feature-card-top"><FileText size={20} /><span className="feature-number">02 / EXAMINE</span></div><h3>Make every attempt count.</h3><p>Take focused examinations with clear navigation, accurate timers, and server-scored results.</p><Link className="text-link" href="/exams">Explore examinations <ArrowRight size={13} /></Link></article>
+          <article className="feature-card"><div className="feature-card-top"><BarChart3 size={20} /><span className="feature-number">03 / UNDERSTAND</span></div><h3>See what needs work.</h3><p>Review real scores, topic performance, timing, and question-level feedback without decorative guesswork.</p><Link className="text-link" href="/performance">View performance <ArrowRight size={13} /></Link></article>
+        </div>
+      </div>
+    </section>
+
+    <section className="landing-section story-section">
+      <div className="landing-shell story-grid">
+        <div className="story-copy"><div className="eyebrow"><span />THE HUMAN STORY</div><h2>Built for one.<span>Shared with everyone.</span></h2><p>Examify began as a student’s attempt to make preparation simpler. Today, that same purpose belongs to every learner.</p><Link className="button button-outline" href="/developer">Meet the Developer <ArrowUpRight size={15} /></Link></div>
+        <div className="story-portrait"><img src="/images/md-abu-tawsif.jpg" alt="Md Abu Tawsif, developer of Examify" loading="lazy" /><div className="story-portrait-caption"><strong>MD ABU TAWSIF</strong><span>STUDENT · DEVELOPER</span></div></div>
+      </div>
+    </section>
+
+    <section className="free-access" aria-labelledby="free-access-title"><div className="landing-shell free-access-inner"><div><div className="eyebrow"><span />FREE ACCESS / ALWAYS</div><h2 id="free-access-title">Examify is free to use.<br />Built for every learner.</h2><p>No paywall. No subscription. Just a thoughtful place to prepare, practise, and improve.</p></div><Link className="button" href="/register">Create your free account <ArrowRight size={15} /></Link></div></section>
+
+    <section className="final-cta-new"><div className="landing-shell"><div className="eyebrow"><span />YOUR NEXT CHAPTER</div><h2>Your next step starts here.</h2><p>Choose a question. Set your pace. See how far you can go.</p><Link className="button button-primary" href="/practice">Start Preparing <ArrowRight size={16} /></Link></div></section>
+    <Footer />
+  </main>;
 }

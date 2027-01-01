@@ -9,7 +9,7 @@ import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
 
 function initialsFor(name, email) {
-  const source = name || email?.split("@")[0] || "EK";
+  const source = name || email?.split("@")[0] || "EX";
   return source.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
 }
 
@@ -38,6 +38,7 @@ export default function Profile() {
   const completed = attempts.filter((attempt) => typeof attempt.score === "number");
   const displayName = profile?.full_name || user?.email?.split("@")[0] || "Student";
   const initials = initialsFor(profile?.full_name, user?.email);
+  const profileKind = user?.role === "teacher" ? "TEACHER PROFILE" : user?.role === "admin" || user?.role === "super_admin" ? "STAFF PROFILE" : "STUDENT PROFILE";
 
   return (
     <AppShell title="Profile">
@@ -45,11 +46,11 @@ export default function Profile() {
         {!profile && <div className="integration-banner profile-incomplete"><UserRound size={18} /><div><strong>Complete your academic profile</strong><p>Your account works, but your name, class, institute, and profile picture are not set yet.</p></div><Link className="button button-small button-outline" href="/profile/edit">Complete profile <ArrowRight size={13} /></Link></div>}
         <section className="profile-header">
           <div className="profile-avatar">{profile?.avatar ? <img src={profile.avatar} alt={`${displayName} profile picture`} /> : initials}</div>
-          <div className="profile-identity"><div className="eyebrow"><span />STUDENT PROFILE</div><h2>{displayName}</h2><p className="profile-username">{profile?.username ? `@${profile.username}` : "Username not set"}</p><p>{user.email}</p><div className="profile-badges"><span className="badge emerald"><ShieldCheck size={12} /> VERIFIED ACCOUNT</span>{profile?.class_name && <span className="badge">{profile.class_name}</span>}</div></div>
+          <div className="profile-identity"><div className="eyebrow"><span />{profileKind}</div><h2>{displayName}</h2><p className="profile-username">{profile?.username ? `@${profile.username}` : "Username not set"}</p><p>{user.email}</p><div className="profile-badges"><span className="badge success"><ShieldCheck size={12} /> VERIFIED ACCOUNT</span>{profile?.class_name && <span className="badge">{profile.class_name}</span>}</div></div>
           <Link className="button button-outline" href="/profile/edit">Edit profile <ArrowRight size={14} /></Link>
         </section>
         {profile?.bio && <section className="profile-bio"><span>ABOUT</span><p>{profile.bio}</p></section>}
-        {profile?.username && <div className="integration-banner profile-public-link"><ShieldCheck size={18} /><div><strong>Your public profile is {profile.public_visible ? "enabled" : "disabled"}.</strong><p>Choose exactly which academic fields are shared. Email and private attempt details always stay private.</p></div><Link className="button button-small button-outline" href={`/profile/${profile.username}`}>View public page <ArrowRight size={13} /></Link></div>}
+        {profile?.username && <div className="integration-banner profile-public-link"><ShieldCheck size={18} /><div><strong>Your public profile is {profile.public_visible ? "enabled" : "disabled"}.</strong><p>Choose exactly which academic fields are shared. Email and private attempt details always stay private.</p></div><Link className="button button-small button-outline" href={profile.public_visible ? `/profile/${profile.username}` : "/profile/edit"}>{profile.public_visible ? "View public page" : "Manage public profile"} <ArrowRight size={13} /></Link></div>}
         <div className="metric-grid">
           <div className="metric-card"><div className="metric-label">EXAMINATIONS</div><div className="metric-value">{completed.length}</div><div className="metric-note">Completed attempts</div></div>
           <div className="metric-card"><div className="metric-label">COLLECTIONS</div><div className="metric-value">{home.collections.length}</div><div className="metric-note">Private question collections</div></div>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, ChevronRight, Clock3, FileText, LayoutGrid, List, Plus, Search, ShieldCheck } from "lucide-react";
 import AppShell, { WorkspaceError } from "@/components/AppShell";
+import MathText from "@/components/MathText";
 import { DataSkeleton, Modal, Pagination, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
@@ -97,9 +98,9 @@ export default function ExamExplorer() {
           </div>
           {visible.length ? <div className={view === "grid" ? "exam-grid" : "exam-list"}>{visible.map((collection) => (
             <article className="exam-card" key={collection.id}>
-              <div className="exam-card-top"><span className="badge emerald">PRIVATE</span><FileText size={18} strokeWidth={1.3} /></div>
-              <h3>{collection.title}</h3><p>Question collection · {collection.count} {collection.count === 1 ? "question" : "questions"}</p>
-              <div className="template-meta"><span><BookOpen size={14} />{collection.count} questions</span><span><Clock3 size={14} />Configurable timer</span></div>
+              <div className="exam-card-top"><span className="badge success">PRIVATE</span><FileText size={18} strokeWidth={1.3} /></div>
+              <h3><MathText text={collection.title} /></h3><p>Question collection · {collection.count} {collection.count === 1 ? "question" : "questions"}</p>
+              <div className="template-meta"><span><BookOpen size={14} />{collection.count} {collection.count === 1 ? "question" : "questions"}</span><span><Clock3 size={14} />Configurable timer</span></div>
               <div className="exam-card-actions"><button className="button button-outline" type="button" onClick={() => openDetails(collection)}>Details</button><button className="button button-primary" type="button" onClick={() => openDetails(collection)}>Start <ChevronRight size={14} /></button></div>
             </article>
           ))}</div> : <div className="empty-state"><Search size={28} strokeWidth={1.3} /><h3>{query ? "No matching examinations" : "Your examination library is ready for its first collection"}</h3><p>{query ? "Try a different search term or clear the current filter." : "Import validated questions in the Question Bank to create your first examination."}</p>{query ? <button className="button button-outline" type="button" onClick={() => setQuery("")}>Clear search</button> : <Link className="button button-primary" href="/question-bank">Open Question Bank</Link>}</div>}
@@ -108,7 +109,7 @@ export default function ExamExplorer() {
       )}
       <PublicExams />
       <Modal open={!!selected} onClose={() => setSelected(null)} title={selected?.title || "Examination details"} className="exam-details-modal">
-        {selected && <div className="exam-details"><div className="detail-badges"><span className="badge emerald">PRIVATE COLLECTION</span><span className="badge">{selected.count} QUESTIONS</span></div><p>Review the examination structure and choose your timing before starting. Your answers are saved as you work.</p><div className="detail-list"><div><span>Creator</span><strong>You</strong></div><div><span>Question source</span><strong>Your question bank</strong></div><div><span>Scoring</span><strong>Server-scored · negative marking supported</strong></div><div><span>Visibility</span><strong>Private to your account</strong></div></div><div className="rules-box"><ShieldCheck size={17} /><p><strong>Before you begin</strong>Keep this tab open. The server authoritatively submits an attempt when its timer expires.</p></div><ExamConfigForm value={config} onChange={setConfig} questionCount={selected.count} /><StatusMessage>{startError}</StatusMessage><div className="modal-actions"><button className="button button-ghost" type="button" onClick={() => setSelected(null)}>Cancel</button><button className="button button-primary" type="button" onClick={start} disabled={starting}>{starting ? "Starting…" : "Start examination"}<ChevronRight size={15} /></button></div></div>}
+        {selected && <div className="exam-details"><div className="detail-badges"><span className="badge success">PRIVATE COLLECTION</span><span className="badge">{selected.count} QUESTIONS</span></div><p>Review the examination structure and choose your timing before starting. Your answers are saved as you work.</p><div className="detail-list"><div><span>Creator</span><strong>You</strong></div><div><span>Question source</span><strong>Your question bank</strong></div><div><span>Scoring</span><strong>Server-scored · negative marking supported</strong></div><div><span>Visibility</span><strong>Private to your account</strong></div></div><div className="rules-box"><ShieldCheck size={17} /><p><strong>Before you begin</strong>Keep this tab open. The server authoritatively submits an attempt when its timer expires.</p></div><ExamConfigForm value={config} onChange={setConfig} questionCount={selected.count} /><StatusMessage>{startError}</StatusMessage><div className="modal-actions"><button className="button button-ghost" type="button" onClick={() => setSelected(null)}>Cancel</button><button className="button button-primary" type="button" onClick={start} disabled={starting}>{starting ? "Starting…" : "Start examination"}<ChevronRight size={15} /></button></div></div>}
       </Modal>
     </AppShell>
   );

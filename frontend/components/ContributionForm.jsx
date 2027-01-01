@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BookOpen, Plus, ShieldCheck } from "lucide-react";
 import AppShell from "@/components/AppShell";
+import MathText from "@/components/MathText";
 import { DataSkeleton, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
@@ -64,6 +65,6 @@ export default function ContributionForm() {
       <div className="field"><label htmlFor="contribution-reference">Reference (optional)</label><input id="contribution-reference" value={form.reference} onChange={(event) => update("reference", event.target.value)} placeholder="Source or textbook reference" /></div>
       <div className="full"><StatusMessage tone={message ? "success" : "error"}>{message || error}</StatusMessage><button className="button button-primary" type="submit" disabled={saving}>{saving ? "Submitting…" : "Submit for review"}<ArrowRight size={15} /></button></div>
     </form></div></section>
-    <aside className="panel contribution-status"><div className="panel-head"><h3>Your submissions</h3><span>{submissions.length} TOTAL</span></div><div className="panel-body">{loading ? <DataSkeleton variant="list" count={2} label="Loading your contributions" /> : submissions.length ? <div className="contribution-list">{submissions.map((item) => <article key={item.id}><div><span className={`badge ${item.status === "public" ? "emerald" : item.status === "rejected" ? "danger" : "gold"}`}>{item.status}</span><span>{item.exam} · {item.year}</span></div><h3>{item.question}</h3><p>{item.subject} · {item.topic}</p>{item.review_note && <small>{item.review_note}</small>}</article>)}</div> : <div className="empty-state compact-empty"><BookOpen size={24} /><h3>No contributions yet</h3><p>Your submitted questions and review status will appear here.</p></div>}</div></aside></div>
+    <aside className="panel contribution-status"><div className="panel-head"><h3>Your submissions</h3><span>{submissions.length} TOTAL</span></div><div className="panel-body">{loading ? <DataSkeleton variant="list" count={2} label="Loading your contributions" /> : submissions.length ? <div className="contribution-list">{submissions.map((item) => <article key={item.id}><div><span className={`badge ${item.status === "public" ? "success" : item.status === "rejected" ? "danger" : "warning"}`}>{item.status}</span><span>{item.exam} · {item.year}</span></div><h3><MathText text={item.question} /></h3><p>{item.subject} · {item.topic}</p>{item.review_note && <small>{item.review_note}</small>}</article>)}</div> : <div className="empty-state compact-empty"><BookOpen size={24} /><h3>No contributions yet</h3><p>Your submitted questions and review status will appear here.</p></div>}</div></aside></div>
   </AppShell>;
 }

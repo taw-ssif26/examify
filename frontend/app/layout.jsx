@@ -1,25 +1,35 @@
-import { Creepster, IBM_Plex_Mono, Inter, Space_Grotesk } from "next/font/google";
+import { Inter, JetBrains_Mono, Manrope, Noto_Sans_Bengali } from "next/font/google";
+import "katex/dist/katex.min.css";
 import "./globals.css";
-import "./workspace.css";
-import "./profile.css";
-import "./admin.css";
-import "./developer.css";
+import "./design-system.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-space-grotesk", display: "swap" });
-const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-ibm-plex-mono", display: "swap" });
-const creepster = Creepster({ subsets: ["latin"], weight: "400", variable: "--font-creepster", display: "swap" });
+const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope", display: "swap" });
+const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono", display: "swap" });
+const bengali = Noto_Sans_Bengali({ subsets: ["bengali"], variable: "--font-bengali", display: "swap" });
 
 export const metadata = {
-  title: { default: "EKJAM — A new standard of examination", template: "%s · EKJAM" },
-  description: "An intelligent examination ecosystem built for ambitious minds.",
+  title: { default: "EXAMIFY — Prepare with purpose", template: "%s · EXAMIFY" },
+  description: "A focused space to practise, challenge yourself, and understand your preparation.",
 };
 
+const themeScript = `try{
+  const legacy=localStorage.getItem('ekjam-theme');
+  const saved=localStorage.getItem('examify-theme')||(legacy==='newyear'?'dark':legacy)||'system';
+  const preference=['light','dark','system'].includes(saved)?saved:'system';
+  const system=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';
+  const resolved=preference==='system'?system:preference;
+  const font=localStorage.getItem('examify-font-scale')||localStorage.getItem('ekjam-font-scale')||'100';
+  const motion=localStorage.getItem('examify-reduce-motion')||localStorage.getItem('ekjam-reduce-motion');
+  document.documentElement.dataset.theme=resolved;
+  document.documentElement.dataset.themePreference=preference;
+  document.documentElement.dataset.fontScale=font;
+  if(motion===null?matchMedia('(prefers-reduced-motion: reduce)').matches:motion==='true')document.documentElement.classList.add('reduce-motion');
+}catch(e){}`;
+
 export default function Layout({ children }) {
-  return (
-    <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable} ${plexMono.variable} ${creepster.variable}`} suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: `try{const t=localStorage.getItem('ekjam-theme')||'newyear';const f=localStorage.getItem('ekjam-font-scale')||'100';const r=localStorage.getItem('ekjam-reduce-motion');const resolved=t==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;document.documentElement.dataset.theme=resolved;document.documentElement.dataset.themePreference=t;document.documentElement.dataset.fontScale=f;if(r===null?matchMedia('(prefers-reduced-motion: reduce)').matches:r==='true')document.documentElement.classList.add('reduce-motion')}catch(e){}` }} /></head>
-      <body>{children}</body>
-    </html>
-  );
+  return <html lang="en" className={`${inter.variable} ${manrope.variable} ${jetbrainsMono.variable} ${bengali.variable}`} suppressHydrationWarning>
+    <head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
+    <body>{children}</body>
+  </html>;
 }
