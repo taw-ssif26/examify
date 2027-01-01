@@ -613,6 +613,32 @@ body { font-size: calc(15px * var(--font-scale)); }
 .settings-actions { justify-content: flex-start; flex-wrap: wrap; }
 .settings-profile-links { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 24px; }
 .auth-secondary-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+
+/* Happy New Year 2027: midnight violet with gold celebration accents. */
+:root[data-theme="newyear"] {
+  --obsidian: #100d1d;
+  --obsidian-deep: #090817;
+  --graphite: #1b1730;
+  --graphite-light: #292044;
+  --emerald-deep: #5b3c78;
+  --emerald: #8263b8;
+  --emerald-bright: #ffd166;
+  --forest: #2b2140;
+  --gold: #ffd166;
+  --silver: #d8d2e8;
+  --ivory: #fff7e8;
+  --muted: #b8aecb;
+  --line: #493b61;
+  --line-soft: rgba(255, 209, 102, .14);
+  --danger: #ff8a8a;
+  color-scheme: dark;
+}
+:root[data-theme="newyear"] body { background: radial-gradient(circle at 15% 0%, rgba(130, 99, 184, .2), transparent 32%), radial-gradient(circle at 90% 12%, rgba(255, 209, 102, .09), transparent 28%), var(--obsidian); }
+:root[data-theme="newyear"] .app-sidebar,
+:root[data-theme="newyear"] .public-workspace-nav,
+:root[data-theme="newyear"] .site-nav.is-scrolled { background: rgba(16, 13, 29, .94); }
+:root[data-theme="newyear"] .button-primary { color: #fff7e8; }
+:root[data-theme="newyear"] ::selection { background: #5b3c78; color: #fff7e8; }
 .google-button { min-height: 40px; }
 .topic-chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 14px 0; }
 .topic-chips span { padding: 5px 8px; border: 1px solid var(--line); color: var(--emerald-bright); font-family: var(--font-mono); font-size: 9px; }

@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookOpen, ChevronLeft, ChevronRight, Clock3, FileText, LayoutGrid, List, Plus, Search, ShieldCheck } from "lucide-react";
+import { BookOpen, ChevronRight, Clock3, FileText, LayoutGrid, List, Plus, Search, ShieldCheck } from "lucide-react";
 import AppShell, { WorkspaceError } from "@/components/AppShell";
-import { LoadingBlock, Modal, StatusMessage } from "@/components/ui";
+import { DataSkeleton, Modal, Pagination, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
 import PublicExams from "@/components/PublicExams";
@@ -86,7 +86,7 @@ export default function ExamExplorer() {
 
   return (
     <AppShell title="Examinations">
-      {loading ? <LoadingBlock label="Loading your examinations" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : (
+      {loading ? <DataSkeleton label="Loading your examinations" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : (
         <>
           <div className="page-heading"><div><div className="eyebrow"><span />EXAMINATION EXPLORER</div><h2>Find your next challenge.</h2><p>Search your collections, review the structure, and configure a focused attempt.</p></div><Link className="button button-primary" href="/question-bank"><Plus size={15} /> Create examination</Link></div>
           <div className="preview-notice explorer-notice"><span className="preview-dot" /> Your private collections appear here, with the live public catalog below.</div>
@@ -103,7 +103,7 @@ export default function ExamExplorer() {
               <div className="exam-card-actions"><button className="button button-outline" type="button" onClick={() => openDetails(collection)}>Details</button><button className="button button-primary" type="button" onClick={() => openDetails(collection)}>Start <ChevronRight size={14} /></button></div>
             </article>
           ))}</div> : <div className="empty-state"><Search size={28} strokeWidth={1.3} /><h3>{query ? "No matching examinations" : "Your examination library is ready for its first collection"}</h3><p>{query ? "Try a different search term or clear the current filter." : "Import validated questions in the Question Bank to create your first examination."}</p>{query ? <button className="button button-outline" type="button" onClick={() => setQuery("")}>Clear search</button> : <Link className="button button-primary" href="/question-bank">Open Question Bank</Link>}</div>}
-          {filtered.length > PAGE_SIZE && <div className="pagination"><button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1}><ChevronLeft size={15} /> Previous</button><span>Page {page} of {pages}</span><button type="button" onClick={() => setPage((current) => Math.min(pages, current + 1))} disabled={page === pages}>Next <ChevronRight size={15} /></button></div>}
+          <Pagination page={page} pages={pages} total={filtered.length} onPage={setPage} label="Private examinations pagination" />
         </>
       )}
       <PublicExams />

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowRight, BookOpen, GraduationCap, ShieldCheck, UserRound } from "lucide-react";
 import AppShell from "@/components/AppShell";
-import { LoadingBlock, StatusMessage } from "@/components/ui";
+import { DataSkeleton, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
 export default function PublicProfile() {
@@ -18,7 +18,7 @@ export default function PublicProfile() {
   }, [params.username]);
   const profile = data?.profile;
   return <AppShell title="Public profile" allowAnonymous>
-    {loading ? <LoadingBlock label="Loading public profile" /> : error ? <div className="panel"><div className="panel-body"><StatusMessage>{error}</StatusMessage><Link className="button button-outline" href="/">Return to EKJAM</Link></div></div> : profile && <>
+    {loading ? <DataSkeleton variant="list" count={2} label="Loading public profile" /> : error ? <div className="panel"><div className="panel-body"><StatusMessage>{error}</StatusMessage><Link className="button button-outline" href="/">Return to EKJAM</Link></div></div> : profile && <>
       <section className="profile-header public-profile-header"><div className="profile-avatar">{profile.avatar ? <img src={profile.avatar} alt={`${profile.full_name} profile picture`} /> : <UserRound size={30} />}</div><div className="profile-identity"><div className="eyebrow"><span />EKJAM / PUBLIC PROFILE</div><h2>{profile.full_name}</h2><p className="profile-username">@{profile.username}</p><div className="profile-badges"><span className="badge emerald"><ShieldCheck size={12} /> VERIFIED STUDENT</span>{profile.class_name && <span className="badge">{profile.class_name}</span>}</div></div><Link className="button button-primary" href="/register">Join EKJAM <ArrowRight size={14} /></Link></section>
       <section className="profile-bio"><span>ABOUT</span><p>{profile.bio || "This student has chosen to share a public EKJAM learning profile."}</p></section>
       <div className="metric-grid"><div className="metric-card"><div className="metric-label">COMPLETED</div><div className="metric-value">{data.stats.completed_attempts}</div><div className="metric-note">Public aggregate attempts</div></div><div className="metric-card"><div className="metric-label">BEST SCORE</div><div className="metric-value">{data.stats.best_score ?? "—"}</div><div className="metric-note">Aggregate personal best</div></div><div className="metric-card"><div className="metric-label">AVERAGE</div><div className="metric-value">{data.stats.average_score ?? "—"}</div><div className="metric-note">Across recent public results</div></div><div className="metric-card"><div className="metric-label">MEMBER SINCE</div><div className="metric-value profile-status-value">{profile.created_at ? new Date(profile.created_at).getFullYear() : "—"}</div><div className="metric-note">EKJAM academic identity</div></div></div>

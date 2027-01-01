@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import AvatarUploader from "@/components/AvatarUploader";
-import { LoadingBlock, Modal, StatusMessage } from "@/components/ui";
+import { DataSkeleton, Modal, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
 const emptyForm = { full_name: "", class_name: "", institute: "", bio: "", username: "", avatar: null };
@@ -68,7 +68,7 @@ export default function AdminUserEditor({ person, onClose, onSaved }) {
 
   return (
     <Modal open={!!person} onClose={onClose} title={`Edit user${person?.email ? ` · ${person.email}` : ""}`} className="admin-editor-modal">
-      {loading ? <LoadingBlock label="Loading user profile" /> : <form className="form-grid" onSubmit={save}>
+      {loading ? <DataSkeleton variant="list" count={2} label="Loading user profile" /> : <form className="form-grid" onSubmit={save}>
         <div className="field full"><label htmlFor="admin-user-name">Full name</label><input id="admin-user-name" value={form.full_name} onChange={(event) => update("full_name", event.target.value)} required /></div>
         <div className="field"><label htmlFor="admin-user-class">Class / year</label><input id="admin-user-class" value={form.class_name} onChange={(event) => update("class_name", event.target.value)} required /></div>
         <div className="field"><label htmlFor="admin-user-institute">Institute</label><input id="admin-user-institute" value={form.institute} onChange={(event) => update("institute", event.target.value)} required /></div>

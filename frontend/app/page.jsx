@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import Brand, { BrandMark } from "@/components/Brand";
-import { Modal, Reveal, SectionHeading } from "@/components/ui";
+import { Modal, NewYearBanner, Reveal, SectionHeading } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
 const features = [
@@ -360,6 +360,7 @@ export default function LandingPage() {
   return (
     <main className="landing-page">
       <Navigation menuOpen={menuOpen} setMenuOpen={setMenuOpen} scrolled={scrolled} />
+      <NewYearBanner />
       <Hero reduceMotion={reduceMotion} />
       <section className="stats-section" id="platform-stats">
         <div className="section-shell">

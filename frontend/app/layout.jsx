@@ -17,7 +17,7 @@ export const metadata = {
 export default function Layout({ children }) {
   return (
     <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable} ${plexMono.variable} ${creepster.variable}`} suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: `try{const t=localStorage.getItem('ekjam-theme')||'dark';const f=localStorage.getItem('ekjam-font-scale')||'100';const r=localStorage.getItem('ekjam-reduce-motion');document.documentElement.dataset.theme=t;document.documentElement.dataset.fontScale=f;if(r===null?matchMedia('(prefers-reduced-motion: reduce)').matches:r==='true')document.documentElement.classList.add('reduce-motion')}catch(e){}` }} /></head>
+      <head><script dangerouslySetInnerHTML={{ __html: `try{const t=localStorage.getItem('ekjam-theme')||'newyear';const f=localStorage.getItem('ekjam-font-scale')||'100';const r=localStorage.getItem('ekjam-reduce-motion');const resolved=t==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;document.documentElement.dataset.theme=resolved;document.documentElement.dataset.themePreference=t;document.documentElement.dataset.fontScale=f;if(r===null?matchMedia('(prefers-reduced-motion: reduce)').matches:r==='true')document.documentElement.classList.add('reduce-motion')}catch(e){}` }} /></head>
       <body>{children}</body>
     </html>
   );

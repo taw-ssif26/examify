@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Download, Flag, Share2, ShieldCheck, Timer, XCircle } from "lucide-react";
 import Brand from "@/components/Brand";
-import { LoadingBlock, Modal, StatusMessage } from "@/components/ui";
+import { DataSkeleton, Modal, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
 function formatTime(seconds) {
@@ -269,7 +269,7 @@ export default function ExamRunner({ id }) {
     } catch { setSaveMessage("Sharing is unavailable in this browser."); }
   };
 
-  if (loading && !attempt) return <main className="exam-runner"><LoadingBlock label="Preparing your examination" /></main>;
+  if (loading && !attempt) return <main className="exam-runner"><DataSkeleton variant="list" count={1} label="Preparing your examination" /></main>;
   if (error && !attempt) return <main className="exam-runner"><div className="empty-state runner-error"><ShieldCheck size={28} /><h2>We couldn’t open this examination</h2><p>{error}</p><div className="modal-actions"><Link className="button button-ghost" href="/dashboard">Dashboard</Link><button className="button button-primary" type="button" onClick={() => load(true)}>Try again</button></div></div></main>;
   if (!attempt) return null;
 

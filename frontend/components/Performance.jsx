@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, BarChart3, BookOpen, BrainCircuit, Clock3, Target, TrendingUp } from "lucide-react";
 import AppShell, { WorkspaceError } from "@/components/AppShell";
 import { ScoreChart } from "@/components/Dashboard";
-import { LoadingBlock, StatusMessage } from "@/components/ui";
+import { DataSkeleton, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
 
@@ -23,7 +23,7 @@ export default function Performance() {
   const topics = analytics?.topics || [];
 
   return <AppShell title="Performance">
-    {loading ? <LoadingBlock label="Analysing your performance" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : <>
+    {loading ? <DataSkeleton variant="table" count={5} label="Analysing your performance" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : <>
       <div className="page-heading"><div><div className="eyebrow"><span />PERFORMANCE INTELLIGENCE</div><h2>See the pattern in your progress.</h2><p>Real topic accuracy, timing, and results from your completed examinations.</p></div><Link className="button button-primary" href="/exams">New attempt <ArrowRight size={15} /></Link></div>
       <StatusMessage>{analyticsError}</StatusMessage>
       <div className="metric-grid"><div className="metric-card"><div className="metric-label">COMPLETED</div><div className="metric-value">{summary.completed ?? 0}</div><div className="metric-note">Server-scored attempts</div></div><div className="metric-card"><div className="metric-label">AVERAGE SCORE</div><div className="metric-value">{summary.average_score == null ? "—" : Number(summary.average_score).toFixed(1)}</div><div className="metric-note">Across all attempts</div></div><div className="metric-card"><div className="metric-label">PERSONAL BEST</div><div className="metric-value">{summary.best_score == null ? "—" : Number(summary.best_score).toFixed(1)}</div><div className="metric-note">Highest recorded score</div></div><div className="metric-card"><div className="metric-label">AVG. TIME</div><div className="metric-value">{summary.average_duration_seconds == null ? "—" : `${Math.round(summary.average_duration_seconds / 60)}m`}</div><div className="metric-note">Per completed attempt</div></div></div>

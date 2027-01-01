@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BookOpen, BrainCircuit, FolderOpen, Plus, Target, Trophy } from "lucide-react";
 import AppShell, { WorkspaceError } from "@/components/AppShell";
-import { LoadingBlock } from "@/components/ui";
+import { DataSkeleton } from "@/components/ui";
 import useHome from "@/lib/useHome";
 import { api } from "@/lib/api";
 
@@ -41,7 +41,7 @@ export default function Dashboard() {
 
   return (
     <AppShell title="Overview">
-      {loading ? <LoadingBlock /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : (
+      {loading ? <DataSkeleton variant="list" count={3} label="Loading your dashboard" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : (
         <>
           <div className="page-heading"><div><div className="eyebrow"><span />STUDENT CONTROL CENTRE</div><h2>Welcome back.</h2><p>Your academic workspace, examinations, and progress in one place.</p></div><Link className="button button-primary" href="/question-bank"><Plus size={15} /> New examination</Link></div>
           <section className="welcome-banner"><h2>Make every attempt count.</h2><p>{completed.length ? `${completed.length} completed ${completed.length === 1 ? "attempt" : "attempts"} and ${collections.length} question ${collections.length === 1 ? "collection" : "collections"}. Keep building momentum.` : "Import your first question collection and begin a focused examination session."}</p></section>

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Save } from "lucide-react";
 import AppShell, { WorkspaceError } from "@/components/AppShell";
 import AvatarUploader from "@/components/AvatarUploader";
-import { LoadingBlock, StatusMessage } from "@/components/ui";
+import { DataSkeleton, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
 const emptyForm = { full_name: "", class_name: "", institute: "", bio: "", username: "", avatar: null, public_visible: false, show_institute: true, show_class: true, show_bio: true };
@@ -76,7 +76,7 @@ export default function ProfileEditor() {
 
   return (
     <AppShell title="Edit profile">
-      {loading ? <LoadingBlock label="Loading your academic profile" /> : error && !email ? <WorkspaceError error={error} onRetry={load} /> : <>
+      {loading ? <DataSkeleton variant="list" count={3} label="Loading your academic profile" /> : error && !email ? <WorkspaceError error={error} onRetry={load} /> : <>
         <div className="page-heading"><div><div className="eyebrow"><span />ACADEMIC IDENTITY</div><h2>Make your profile yours.</h2><p>Keep your academic details and profile picture up to date.</p></div><Link className="button button-ghost" href="/profile"><ArrowLeft size={15} /> Back to profile</Link></div>
         <section className="panel profile-edit-panel"><div className="panel-head"><h3>Profile details</h3><span>{email}</span></div><div className="panel-body"><form className="form-grid" onSubmit={save}>
           <div className="field full"><label htmlFor="edit-full-name">Full name</label><input id="edit-full-name" autoComplete="name" maxLength={120} value={form.full_name} onChange={(event) => update("full_name", event.target.value)} required /></div>

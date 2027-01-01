@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BookOpen, Copy, FileJson, FolderOpen, Plus, Save, Upload } from "lucide-react";
 import AppShell, { WorkspaceError } from "@/components/AppShell";
-import { LoadingBlock, StatusMessage } from "@/components/ui";
+import { DataSkeleton, StatusMessage } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
 import ExamConfigForm from "@/components/ExamConfigForm";
@@ -82,7 +82,7 @@ export default function QuestionBank() {
 
   return (
     <AppShell title="Question Bank">
-      {loading ? <LoadingBlock label="Opening your question bank" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : <>
+      {loading ? <DataSkeleton variant="list" count={3} label="Opening your question bank" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : <>
         <div className="page-heading"><div><div className="eyebrow"><span />QUESTION BANK / CREATOR</div><h2>Build with precision.</h2><p>Import validated questions or create a new one manually. Every saved collection can become an examination.</p></div><span className="badge emerald">{home.collections.length} COLLECTIONS</span></div>
         {template && <div className="integration-banner"><FileJson size={17} /><div><strong>Template reference selected</strong><p>Use the validated JSON below to create your own examination. Publishing still requires a verified teacher or staff account.</p></div></div>}
         <section className="panel publishing-panel"><div className="panel-head"><h3>Catalog & publishing</h3><span>TEACHER CONTROLS</span></div><div className="panel-body form-grid"><div className="field"><label htmlFor="publish-subject">Subject</label><input id="publish-subject" value={publishing.subject} onChange={(event) => updatePublishing("subject", event.target.value)} /></div><div className="field"><label htmlFor="publish-visibility">Visibility</label><select id="publish-visibility" className="input" value={publishing.visibility} onChange={(event) => updatePublishing("visibility", event.target.value)}><option value="private">Private</option><option value="public">Public catalog</option></select></div><label className="checkbox"><input type="checkbox" checked={publishing.published} onChange={(event) => updatePublishing("published", event.target.checked)} /> Publish immediately</label><label className="checkbox"><input type="checkbox" checked={publishing.is_template} onChange={(event) => updatePublishing("is_template", event.target.checked)} /> Template gallery</label><label className="checkbox"><input type="checkbox" checked={publishing.is_competition} onChange={(event) => updatePublishing("is_competition", event.target.checked)} /> Competition</label><div className="field"><label htmlFor="publish-starts">Starts at (competitions)</label><input id="publish-starts" type="datetime-local" value={publishing.starts_at} onChange={(event) => updatePublishing("starts_at", event.target.value)} /></div><div className="field"><label htmlFor="publish-ends">Ends at (competitions)</label><input id="publish-ends" type="datetime-local" value={publishing.ends_at} onChange={(event) => updatePublishing("ends_at", event.target.value)} /></div><div className="full exam-config-builder"><ExamConfigForm value={examConfig} questionCount={500} onChange={(next) => { setExamConfig(next); setPublishing((previous) => ({ ...previous, duration_minutes: next.timing === "batch" ? Number(next.batch_minutes) || 0 : 0 })); }} /></div>

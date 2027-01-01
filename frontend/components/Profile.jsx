@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BookOpen, CalendarDays, GraduationCap, Mail, ShieldCheck, UserRound } from "lucide-react";
 import AppShell, { WorkspaceError } from "@/components/AppShell";
-import { LoadingBlock } from "@/components/ui";
+import { DataSkeleton } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import useHome from "@/lib/useHome";
 
@@ -41,7 +41,7 @@ export default function Profile() {
 
   return (
     <AppShell title="Profile">
-      {userError ? <WorkspaceError error={userError} onRetry={loadUser} /> : loading || userLoading || !user ? <LoadingBlock label="Loading your academic identity" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : <>
+      {userError ? <WorkspaceError error={userError} onRetry={loadUser} /> : loading || userLoading || !user ? <DataSkeleton variant="list" count={3} label="Loading your academic identity" /> : error ? <WorkspaceError error={error} onRetry={refresh} /> : <>
         {!profile && <div className="integration-banner profile-incomplete"><UserRound size={18} /><div><strong>Complete your academic profile</strong><p>Your account works, but your name, class, institute, and profile picture are not set yet.</p></div><Link className="button button-small button-outline" href="/profile/edit">Complete profile <ArrowRight size={13} /></Link></div>}
         <section className="profile-header">
           <div className="profile-avatar">{profile?.avatar ? <img src={profile.avatar} alt={`${displayName} profile picture`} /> : initials}</div>

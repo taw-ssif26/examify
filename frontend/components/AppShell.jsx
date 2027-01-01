@@ -17,7 +17,7 @@ import {
   UserRound,
 } from "lucide-react";
 import Brand from "@/components/Brand";
-import { LoadingBlock } from "@/components/ui";
+import { DataSkeleton, NewYearBanner } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 
 const navItems = [
@@ -53,6 +53,7 @@ function AccessState({ message, retry }) {
 function PublicShell({ title, children }) {
   return (
     <div className="public-workspace">
+      <NewYearBanner />
       <header className="public-workspace-nav"><Link href="/"><Brand compact /></Link><nav aria-label="Public workspace navigation"><Link href="/catalog">Exams</Link><Link href="/templates">Templates</Link><Link href="/leaderboard">Competitions</Link><Link href="/login">Log In</Link><Link className="button button-small button-outline" href="/register">Get Started</Link></nav></header>
       <main className="app-content public-content"><div className="public-workspace-label">{title} / EKJAM</div>{children}</main>
     </div>
@@ -93,7 +94,7 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
 
   if (allowAnonymous && (loading || !user || accessError)) return <PublicShell title={title}>{children}</PublicShell>;
   if (accessError) return <AccessState message={accessError} retry={loadUser} />;
-  if (loading || !user) return <main className="app-page"><LoadingBlock label="Opening your EKJAM workspace" /></main>;
+  if (loading || !user) return <main className="app-page"><DataSkeleton variant="list" count={3} label="Opening your EKJAM workspace" /></main>;
 
   const profile = user.profile;
   const displayName = profile?.full_name || user.email?.split("@")[0] || "EK";
@@ -137,6 +138,7 @@ export default function AppShell({ children, title = "Workspace", allowAnonymous
         </div>
       </aside>
       <div className="app-main">
+        <NewYearBanner />
         <header className="app-topbar">
           <div className="app-topbar-left"><h1>{title}</h1><span className={`badge ${user.role === "super_admin" ? "gold" : "emerald"}`}>{roleLabel}</span></div>
           <div className="app-topbar-right">
